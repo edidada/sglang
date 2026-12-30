@@ -71,8 +71,9 @@ jobs:
       - name: Compile and install SGLang from source
         timeout-minutes: 60
         run: |
-          uv pip install -e "python" --index-strategy unsafe-best-match --prerelease allow
-          uv pip install pytest
+          # dev = sglang[test]: matches _pr-test-stage-cpu.yml so optional test
+          # deps (accelerate, peft, ...) are present.
+          uv pip install -e "python[dev]" --index-strategy unsafe-best-match --prerelease allow
 
       - name: Verify build
         run: |
