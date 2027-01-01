@@ -44,4 +44,5 @@
 - 用 `unittest.mock.patch("sglang.srt.weight_cache.utils.get_model", return_value=SimpleNamespace(weight_cache_mode=mode))` 模拟 `client`、`daemon` 模式。
 - mock `DefaultModelLoader.restore_weights_before_loading`、`postprocess_weights`、模块内 `post_load_weights`、`_discard_pending_weight_halves`、`_unpaired_weight_halves_error`，断言两个方法都先抛 `RuntimeError` 且所有 loader/postprocess hook 均未被调用。
 - 增加 `off` 模式回归：断言 begin/end 仍按原顺序调用各 hook，`end_weight_update` 返回 `None`。
+- 现有直接调用 `begin_weight_update` / `end_weight_update` 的纯 CPU 测试若未发布 runtime model 配置命名空间，则在测试内把 `weight_cache.utils.get_model` patch 为 `weight_cache_mode="off"`，保持其原有语义（已更新 `test/registered/unit/models/test_deepseek_quark_block_fp8_loading.py`）。
 - 纯 CPU、无 CUDA / IPC 依赖；本地 Win11/WSL 不运行测试，交由 GitHub Actions `EDIDADA CI` 的 `base-a-test-cpu` 验证。

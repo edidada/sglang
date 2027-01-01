@@ -143,7 +143,13 @@ class TestQuarkBlockFp8WeightLoading(CustomTestCase):
         loader = _FakeDeepseekLoader({_FUSED_QKV_A_SCALE: target})
         loader.do_load_weights([(_Q_A_SCALE, torch.ones((2, 3)))])
 
-        with patch.object(DefaultModelLoader, "restore_weights_before_loading"):
+        with (
+            patch(
+                "sglang.srt.weight_cache.utils.get_model",
+                return_value=SimpleNamespace(weight_cache_mode="off"),
+            ),
+            patch.object(DefaultModelLoader, "restore_weights_before_loading"),
+        ):
             _weight_updater(loader).begin_weight_update()
         loader.do_load_weights([(_KV_A_SCALE, torch.ones((1, 3)))])
 
@@ -279,12 +285,16 @@ class TestQuarkBlockFp8WeightLoading(CustomTestCase):
         )
         updater = _weight_updater(wrapper)
 
-        message = updater.end_weight_update(run_post_load=False)
+        with patch(
+            "sglang.srt.weight_cache.utils.get_model",
+            return_value=SimpleNamespace(weight_cache_mode="off"),
+        ):
+            message = updater.end_weight_update(run_post_load=False)
 
-        self.assertIn("one half of 10 fused weights", message)
-        self.assertIn(names[0], message)
-        self.assertIn(wk_scale_name, message)
-        self.assertIsNone(updater.end_weight_update(run_post_load=False))
+            self.assertIn("one half of 10 fused weights", message)
+            self.assertIn(names[0], message)
+            self.assertIn(wk_scale_name, message)
+            self.assertIsNone(updater.end_weight_update(run_post_load=False))
 
     def test_quark_weight_scale_is_not_misclassified_as_indexer_weight(self):
         fused_name = "model.layers.0.self_attn.indexer.wk_weights_proj.weight"
