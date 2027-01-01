@@ -3,7 +3,7 @@
 - Issue：https://github.com/sgl-project/sglang/issues/63425
 - 标题：`[Bug] disaggregation/nixl: _prepare_payload_xfer maps all PP stages to decode layers [0, n_src) under DCP relayout when kv_layer_ids is empty`
 - 分支：`edidada/ci`
-- 状态：**已选型，待实现与验证**
+- 状态：**已修复，GitHub Actions 验证通过**
 
 ## 1. 问题现象
 
@@ -84,4 +84,24 @@ PD 分离（Prefill/Decode 分离）+ NIXL 传输后端，开启 Decode Context 
 
 ## 6. 验证结论
 
-_待 GitHub Actions 运行完成后补充。_
+- 修复提交：`de4cc9be8d`（`fix(nixl): keep prefill PP layer span in DCP relayout when kv_layer_ids is empty (#63425)`）
+- GitHub Actions 运行：EDIDADA CI，run `53159699619`
+  - 链接：https://github.com/edidada/sglang/actions/runs/53159699619
+  - 结果：**success**（2027-01-01T15:35:48Z -> 2027-01-01T16:13:17Z，约 37 分钟）
+  - 所有步骤通过：`Compile and install SGLang from source`、`Verify build`、
+    `Run CPU unit tests (base-a-test-cpu)` 等
+- 新增回归测试 `test/registered/unit/disaggregation/test_nixl_dcp_pp_dst_indices.py`
+  已纳入 `base-a-test-cpu` 套件并在该次运行中执行：
+  `{"file": "test/registered/unit/disaggregation/test_nixl_dcp_pp_dst_indices.py", "passed": true, "elapsed": 2}`
+- 覆盖的 5 个用例全部通过：
+  1. `test_even_split_maps_each_stage_to_its_layer_span`：8 层 `4+4`，两个 Prefill
+     PP stage 分别映射到 `[0,1,2,3]`、`[4,5,6,7]`；
+  2. `test_uneven_split_tiles_decode_layers_exactly_once`：27 层 `13+14`，两个 stage
+     区间无重叠，并集恰好覆盖 `0..26`；
+  3. `test_decode_only_draft_tail_is_not_targeted`：Decode 单侧 draft 尾部不被 Prefill 写入；
+  4. `test_prefill_draft_entries_map_to_decode_tail`：Prefill draft entries 映射到 Decode 尾部；
+  5. `test_explicit_layer_ids_still_pair_by_layer_id`：显式 `kv_layer_ids` 仍按层号配对。
+- 说明：按约定本地 Win11 与 WSL 均未编译、未跑 pytest，全部编译与测试由 GitHub Actions
+  完成；本次仅做 CPU 单元级验证，未复现 issue 中的 4x GB200 真实模型 E2E，
+  但修复后每个 Prefill PP stage 写回 Decode 的层区间与 Mooncake/Mori 及 NIXL 非 DCP
+  路径保持一致，不再出现重叠写与漏写。
