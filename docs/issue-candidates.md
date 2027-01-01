@@ -1,7 +1,7 @@
 # SGLang 待解决 issue 候选池（只含 open 且无关联 PR）
 
 - 扫描时间：2027-01-02（GitHub API 实时扫描 `sgl-project/sglang`）
-- 扫描结果：上游 open issue **1290** 个；其中已有关联 PR **756** 个（已归档为 `docs/issue-<编号>.md`，见 [`issue-solved-and-pr-index.md`](./issue-solved-and-pr-index.md)）；**真正待解决（open 且无关联 PR）533 个**（扫描时 534 个，本轮已修复归档 #60086），全部列在本文件第 2 节。
+- 扫描结果：上游 open issue **1290** 个；其中已有关联 PR **756** 个（已归档为 `docs/issue-<编号>.md`，见 [`issue-solved-and-pr-index.md`](./issue-solved-and-pr-index.md)）；**真正待解决（open 且无关联 PR）532 个**（扫描时 534 个，已修复归档 #60086、#49230），全部列在本文件第 2 节。
 - 已解决/已有 PR 的 issue 不再进入定时任务取号池，避免重复解决；定时任务每轮仍需用 `gh issue view` / GraphQL 复核候选是否仍为 open、无 assignee、无新关联 PR。
 
 ## 0. 定时任务执行流程（每轮解决一个，参考 #63425）
@@ -49,40 +49,41 @@
 | 26 | [#50521](https://github.com/sgl-project/sglang/issues/50521) | [Bug][Humming] FP16 Stream-K GEMM produces NaNs for an exact-zero result | 无 | 2026-11-17 |
 | 27 | [#50501](https://github.com/sgl-project/sglang/issues/50501) | [Feature] [Rust server] Encode only what a multi-turn chat prompt appends to an earlier prompt | 无 | 2026-11-14 |
 | 28 | [#49494](https://github.com/sgl-project/sglang/issues/49494) | [Bug] scheduler_0 crashes with exit code -3 (SIGQUIT) during normal decode operation — no Python exception logged, likely C++ layer crash | 无 | 2026-11-12 |
-| 29 | [#49230](https://github.com/sgl-project/sglang/issues/49230) | [Bug] Quark utility import writes optional AITER cache before quantization | 无 | 2026-11-09 |
-| 30 | [#48703](https://github.com/sgl-project/sglang/issues/48703) | [Doc] sglang-diffusion guide subclasses ImageSamplingParams, which does not exist (the base class is SamplingParams) | 无 | 2026-11-10 |
-| 31 | [#48502](https://github.com/sgl-project/sglang/issues/48502) | [Bug] DeepSeek-V4.1-Flash: every inference request crashes with IndexError at logits_processor.py:692 on sglang 26396bf566 (empty hidden_states from V4.1 forward) | 无 | 2026-11-10 |
-| 32 | [#48465](https://github.com/sgl-project/sglang/issues/48465) | [Feature] Metric for time to first answer token (after reasoning) | 无 | 2026-11-04 |
-| 33 | [#48336](https://github.com/sgl-project/sglang/issues/48336) | [Bug] GLM-5.3-Flash + glm47 tool grammar: enable_thinking=false bans </think>, so generation always runs to max_tokens | 无 | 2026-11-04 |
-| 34 | [#48080](https://github.com/sgl-project/sglang/issues/48080) | [Feature]  Model registry: eager import of all model modules hides failures (one bad dependency → 0 models registered) and adds ~2 s startup | 无 | 2026-11-06 |
-| 35 | [#47409](https://github.com/sgl-project/sglang/issues/47409) | [Bug] Attention-DP ranks are indistinguishable to routers and dashboards: `KvMetrics.data_parallel_rank` is always 0 and Prometheus series omit `dp_rank` | 无 | 2026-11-25 |
-| 36 | [#47125](https://github.com/sgl-project/sglang/issues/47125) | [Bug] tokenizer post-load fixes ignore `--revision` (`revision` passed, `tokenizer_revision` read) | 无 | 2026-12-04 |
-| 37 | [#45841](https://github.com/sgl-project/sglang/issues/45841) | [Feature] Treat max_tokens as an upper bound when the prompt fits the context | 无 | 2026-11-19 |
-| 38 | [#45074](https://github.com/sgl-project/sglang/issues/45074) | [Feature] Offline batch runner for OpenAI batch files (follow-up to #7427) | 无 | 2026-11-03 |
-| 39 | [#44374](https://github.com/sgl-project/sglang/issues/44374) | [Feature] [RFC] Opt-in `toktier` tokenizer backend: exact incremental and chunk-parallel tokenization on the CPU | 无 | 2026-11-16 |
-| 40 | [#44187](https://github.com/sgl-project/sglang/issues/44187) | [Bug] Ordinary API key can trigger remote-instance weight export | 无 | 2026-12-04 |
-| 41 | [#44142](https://github.com/sgl-project/sglang/issues/44142) | [Feature] Carry the next-token embedding row in the distributed sampling exchange (no separate embedding collective) | 无 | 2026-12-03 |
-| 42 | [#42508](https://github.com/sgl-project/sglang/issues/42508) | [Bug] Scheduler aborts with `double free or corruption` inside the idle-loop invariant check (`session_held_tokens` walk); server hangs permanently afterwards | 无 | 2026-12-14 |
-| 43 | [#42110](https://github.com/sgl-project/sglang/issues/42110) | [Bug] [Responses API] Replayed Codex turn is split into three assistant blocks (phase check in _merge_consecutive_assistant_messages), so the model learns to end its turn before the tool call | 无 | 2026-11-15 |
-| 44 | [#40903](https://github.com/sgl-project/sglang/issues/40903) | [Bug] DeepSeek chunked-prefix prefill merges base-2 LSE into a natural-log merge_state_v2 (silent accuracy loss on every prefix-cache hit) | 无 | 2026-11-11 |
-| 45 | [#38183](https://github.com/sgl-project/sglang/issues/38183) | [Bug] transformers pin (5.12.1) incompatible with main: import sglang fails on both sides of the version line | 无 | 2026-11-10 |
-| 46 | [#38075](https://github.com/sgl-project/sglang/issues/38075) | [Feature] Enhancing api.v1 gRPC control plane and operability | 无 | 2026-12-30 |
-| 47 | [#36669](https://github.com/sgl-project/sglang/issues/36669) | [Bug] GLM-5.3-Flash thinking output degenerates into repeated '!' under multi-tool agentic prompts | 无 | 2026-11-06 |
-| 48 | [#18979](https://github.com/sgl-project/sglang/issues/18979) | [Feature] Profile the update weights from disk API of SGLang Diffusion | good first issue | 2026-11-24 |
-| 49 | [#18427](https://github.com/sgl-project/sglang/issues/18427) | [Feature] Carefully remove duplicated cotents in SGLang Docs and SGLang Cooklook | documentation, good first issue | 2026-12-25 |
-| 50 | [#3642](https://github.com/sgl-project/sglang/issues/3642) | [Feature] Automatically truncate when the maximum tokens are exceeded instead of throwing an error | good first issue | 2026-03-29 |
-| 51 | [#3365](https://github.com/sgl-project/sglang/issues/3365) | [Feature] support `gather` instead of `all_gather` when gathering the logits | good first issue, help wanted | 2026-10-04 |
-| 52 | [#3244](https://github.com/sgl-project/sglang/issues/3244) | [Feature] Add examples for running SGLang on Slurm | documentation, good first issue, help wanted | 2026-07-03 |
-| 53 | [#3050](https://github.com/sgl-project/sglang/issues/3050) | [Bug] Decode Throughput Inconsistency Between bench_serving and Engine Logs | good first issue, help wanted | 2026-12-07 |
-| 54 | [#62350](https://github.com/sgl-project/sglang/issues/62350) | [Proposal] [SAIL/PPU] DeepSeek-V4.1 TP=8 Rank-4 hidden-state amplification & DSPARK TARGET_VERIFY bad tokens (¾ / ½ / ¼) | 无 | 2026-12-28 |
-| 55 | [#61317](https://github.com/sgl-project/sglang/issues/61317) | [Report] Qwen3-8B LoRA r16 on B300: on 1 of 12 synthetic adapters, SGLang LoRA logprobs are ~1.25x further from a float64 reference than vLLM | 无 | 2026-12-24 |
-| 56 | [#60835](https://github.com/sgl-project/sglang/issues/60835) | [RFC] [Simulator] Preserve native SGLang CLI execution intent for CPU simulation and predictor consumption | 无 | 2026-12-23 |
-| 57 | [#60540](https://github.com/sgl-project/sglang/issues/60540) | [RFC] api.v1: Optional runtime ownership fencing for external controllers | 无 | 2026-12-24 |
-| 58 | [#59592](https://github.com/sgl-project/sglang/issues/59592) | [RFC] SymmEP: Zero-Dependency Native NVLink P2P/NVLS Symmetric-Memory MoE EP All-to-All | 无 | 2026-12-21 |
-| 59 | [#59016](https://github.com/sgl-project/sglang/issues/59016) | [Tracking] Unify chat rendering, tokenization, and reasoning state on sglang-processor | 无 | 2026-12-31 |
-| 60 | [#57870](https://github.com/sgl-project/sglang/issues/57870) | [RFC] Use XGrammar to draft tokens for structured outputs (GaaD) | 无 | 2026-12-18 |
+| 29 | [#48703](https://github.com/sgl-project/sglang/issues/48703) | [Doc] sglang-diffusion guide subclasses ImageSamplingParams, which does not exist (the base class is SamplingParams) | 无 | 2026-11-10 |
+| 30 | [#48502](https://github.com/sgl-project/sglang/issues/48502) | [Bug] DeepSeek-V4.1-Flash: every inference request crashes with IndexError at logits_processor.py:692 on sglang 26396bf566 (empty hidden_states from V4.1 forward) | 无 | 2026-11-10 |
+| 31 | [#48465](https://github.com/sgl-project/sglang/issues/48465) | [Feature] Metric for time to first answer token (after reasoning) | 无 | 2026-11-04 |
+| 32 | [#48336](https://github.com/sgl-project/sglang/issues/48336) | [Bug] GLM-5.3-Flash + glm47 tool grammar: enable_thinking=false bans </think>, so generation always runs to max_tokens | 无 | 2026-11-04 |
+| 33 | [#48080](https://github.com/sgl-project/sglang/issues/48080) | [Feature]  Model registry: eager import of all model modules hides failures (one bad dependency → 0 models registered) and adds ~2 s startup | 无 | 2026-11-06 |
+| 34 | [#47409](https://github.com/sgl-project/sglang/issues/47409) | [Bug] Attention-DP ranks are indistinguishable to routers and dashboards: `KvMetrics.data_parallel_rank` is always 0 and Prometheus series omit `dp_rank` | 无 | 2026-11-25 |
+| 35 | [#47125](https://github.com/sgl-project/sglang/issues/47125) | [Bug] tokenizer post-load fixes ignore `--revision` (`revision` passed, `tokenizer_revision` read) | 无 | 2026-12-04 |
+| 36 | [#45841](https://github.com/sgl-project/sglang/issues/45841) | [Feature] Treat max_tokens as an upper bound when the prompt fits the context | 无 | 2026-11-19 |
+| 37 | [#45074](https://github.com/sgl-project/sglang/issues/45074) | [Feature] Offline batch runner for OpenAI batch files (follow-up to #7427) | 无 | 2026-11-03 |
+| 38 | [#44374](https://github.com/sgl-project/sglang/issues/44374) | [Feature] [RFC] Opt-in `toktier` tokenizer backend: exact incremental and chunk-parallel tokenization on the CPU | 无 | 2026-11-16 |
+| 39 | [#44187](https://github.com/sgl-project/sglang/issues/44187) | [Bug] Ordinary API key can trigger remote-instance weight export | 无 | 2026-12-04 |
+| 40 | [#44142](https://github.com/sgl-project/sglang/issues/44142) | [Feature] Carry the next-token embedding row in the distributed sampling exchange (no separate embedding collective) | 无 | 2026-12-03 |
+| 41 | [#42508](https://github.com/sgl-project/sglang/issues/42508) | [Bug] Scheduler aborts with `double free or corruption` inside the idle-loop invariant check (`session_held_tokens` walk); server hangs permanently afterwards | 无 | 2026-12-14 |
+| 42 | [#42110](https://github.com/sgl-project/sglang/issues/42110) | [Bug] [Responses API] Replayed Codex turn is split into three assistant blocks (phase check in _merge_consecutive_assistant_messages), so the model learns to end its turn before the tool call | 无 | 2026-11-15 |
+| 43 | [#40903](https://github.com/sgl-project/sglang/issues/40903) | [Bug] DeepSeek chunked-prefix prefill merges base-2 LSE into a natural-log merge_state_v2 (silent accuracy loss on every prefix-cache hit) | 无 | 2026-11-11 |
+| 44 | [#38183](https://github.com/sgl-project/sglang/issues/38183) | [Bug] transformers pin (5.12.1) incompatible with main: import sglang fails on both sides of the version line | 无 | 2026-11-10 |
+| 45 | [#38075](https://github.com/sgl-project/sglang/issues/38075) | [Feature] Enhancing api.v1 gRPC control plane and operability | 无 | 2026-12-30 |
+| 46 | [#36669](https://github.com/sgl-project/sglang/issues/36669) | [Bug] GLM-5.3-Flash thinking output degenerates into repeated '!' under multi-tool agentic prompts | 无 | 2026-11-06 |
+| 47 | [#18979](https://github.com/sgl-project/sglang/issues/18979) | [Feature] Profile the update weights from disk API of SGLang Diffusion | good first issue | 2026-11-24 |
+| 48 | [#18427](https://github.com/sgl-project/sglang/issues/18427) | [Feature] Carefully remove duplicated cotents in SGLang Docs and SGLang Cooklook | documentation, good first issue | 2026-12-25 |
+| 49 | [#3642](https://github.com/sgl-project/sglang/issues/3642) | [Feature] Automatically truncate when the maximum tokens are exceeded instead of throwing an error | good first issue | 2026-03-29 |
+| 50 | [#3365](https://github.com/sgl-project/sglang/issues/3365) | [Feature] support `gather` instead of `all_gather` when gathering the logits | good first issue, help wanted | 2026-10-04 |
+| 51 | [#3244](https://github.com/sgl-project/sglang/issues/3244) | [Feature] Add examples for running SGLang on Slurm | documentation, good first issue, help wanted | 2026-07-03 |
+| 52 | [#3050](https://github.com/sgl-project/sglang/issues/3050) | [Bug] Decode Throughput Inconsistency Between bench_serving and Engine Logs | good first issue, help wanted | 2026-12-07 |
+| 53 | [#62350](https://github.com/sgl-project/sglang/issues/62350) | [Proposal] [SAIL/PPU] DeepSeek-V4.1 TP=8 Rank-4 hidden-state amplification & DSPARK TARGET_VERIFY bad tokens (¾ / ½ / ¼) | 无 | 2026-12-28 |
+| 54 | [#61317](https://github.com/sgl-project/sglang/issues/61317) | [Report] Qwen3-8B LoRA r16 on B300: on 1 of 12 synthetic adapters, SGLang LoRA logprobs are ~1.25x further from a float64 reference than vLLM | 无 | 2026-12-24 |
+| 55 | [#60835](https://github.com/sgl-project/sglang/issues/60835) | [RFC] [Simulator] Preserve native SGLang CLI execution intent for CPU simulation and predictor consumption | 无 | 2026-12-23 |
+| 56 | [#60540](https://github.com/sgl-project/sglang/issues/60540) | [RFC] api.v1: Optional runtime ownership fencing for external controllers | 无 | 2026-12-24 |
+| 57 | [#59592](https://github.com/sgl-project/sglang/issues/59592) | [RFC] SymmEP: Zero-Dependency Native NVLink P2P/NVLS Symmetric-Memory MoE EP All-to-All | 无 | 2026-12-21 |
+| 58 | [#59016](https://github.com/sgl-project/sglang/issues/59016) | [Tracking] Unify chat rendering, tokenization, and reasoning state on sglang-processor | 无 | 2026-12-31 |
+| 59 | [#57870](https://github.com/sgl-project/sglang/issues/57870) | [RFC] Use XGrammar to draft tokens for structured outputs (GaaD) | 无 | 2026-12-18 |
 
-## 2. 完整待解决候选池（533 个，open 且无关联 PR）
+## 2. 完整待解决候选池（532 个，open 且无关联 PR）
+
+> 2027-01-02 定时轮复核跳过记录：优先队列中多项因已有活跃 PR 或属硬件/RFC/大功能类而跳过，例如 #55434（PR #55449/#60317）、#53079（#53080）、#51677（#51573 已合并）、#51316（#51560）、#48465（#48466）、#48080（#58761 等）、#40903（#46845）、#62325（#62394）；#63295 Apple MLX 专属，#62282 Rust/性能，#61878 CUDA/Triton 文档，#59601 arm64 C++，#57730 CUDA kernel，#51218 legacy Rust gateway 已移除，#49256 当前主分支已有控制消息异常边界。另 #40835 评论区指出上游有 open PR #42937/#44704，尽管 `closedByPullRequestsReferences` 为空也已判定跳过，并回退本轮误做的尝试。最终从完整候选池选取纯 Python/CPU 可单测的 #49230（仅有一个未合并的 closed draft PR #49231，无活跃 PR/assignee）。
 
 | Issue | 标题 | 标签 | 更新时间 |
 |---|---|---|---|
@@ -438,7 +439,6 @@
 | [#49274](https://github.com/sgl-project/sglang/issues/49274) | Silent deterministic output corruption: first token id 0 ("!") then [PAD] (id 163839) loop, spec accept-length pinned at 1.00, zero errors — Kimi-K3.1-Pro (hybrid mamba + DFlash2 draft) on AMD MI300X/AITER, fp8 KV, v0.5.23.dev20261104 (e67b2062e2) | 无 | 2026-11-19 |
 | [#49257](https://github.com/sgl-project/sglang/issues/49257) | [Feature][RFC] STANDALONE PD: homogeneous TP=2 handoff and rank-consistent seed rejection | 无 | 2026-11-09 |
 | [#49256](https://github.com/sgl-project/sglang/issues/49256) | [Bug] NIXL decode listener exits on malformed STAGING_REQ | 无 | 2026-11-09 |
-| [#49230](https://github.com/sgl-project/sglang/issues/49230) | [Bug] Quark utility import writes optional AITER cache before quantization | 无 | 2026-11-09 |
 | [#49209](https://github.com/sgl-project/sglang/issues/49209) | [Bug] sm_120 (RTX 50-series consumer Blackwell) cannot run any model out-of-the-box with CUDA 13 wheel install | 无 | 2026-12-31 |
 | [#49206](https://github.com/sgl-project/sglang/issues/49206) | [Bug] SGLANG_ENABLE_NV_MEGA_RUNTIME_OPTIMIZATION: post-verify CUDA graph capture crashes on first sampled request (torch.compile JIT inside capture via flashinfer top_k) | 无 | 2026-11-08 |
 | [#49190](https://github.com/sgl-project/sglang/issues/49190) | [Rust server] Tokenization runs on a single thread by default and becomes the tail-latency bottleneck for long prompts | 无 | 2026-11-08 |
@@ -622,7 +622,7 @@
 
 ## 3. 已解决 / 已有 PR 归档
 
-- 本 fork 已修复并验证：#63425 → [`issue-63425.md`](./issue-63425.md)；#60086 → [`issue-60086.md`](./issue-60086.md)（设计 `b59f8af12b`、修复 `08cdb570d4`、EDIDADA CI run `53187201688` success）
+- 本 fork 已修复并验证：#63425 → [`issue-63425.md`](./issue-63425.md)；#60086 → [`issue-60086.md`](./issue-60086.md)（设计 `b59f8af12b`、修复 `08cdb570d4`、EDIDADA CI run `53187201688` success）；#49230 → [`issue-49230.md`](./issue-49230.md)（设计 `41ef4e3b2d`、修复+测试 `e8a36da375`、EDIDADA CI run `53200568784` success）
 - 上游已合并 PR 的 issue（10 个）：[#63766](./issue-63766.md)、[#60314](./issue-60314.md)、[#63391](./issue-63391.md)、[#63374](./issue-63374.md)、[#59843](./issue-59843.md)、[#59129](./issue-59129.md)、[#60366](./issue-60366.md)、[#62712](./issue-62712.md)、[#62938](./issue-62938.md)、[#62316](./issue-62316.md)
 - 上游 open 且已有 PR 的 issue：756 个（含 #63425，其中 755 个已生成阅读笔记）；全部索引见 [`issue-solved-and-pr-index.md`](./issue-solved-and-pr-index.md)
 
@@ -630,4 +630,5 @@
 
 - 只收录上游 `sgl-project/sglang` 仍为 OPEN 的 issue；CLOSED 且已合并不进入待解决池。
 - 通过 GitHub GraphQL `closedByPullRequestsReferences` 检查关联 PR；只要存在任何关联 PR（无论 open/closed/merged）就不进入待解决池（已有 PR 的 issue 见阅读笔记，是否真正解决看 PR 是否 merged）。
-- 扫描时全量 open issue 1290 个，其中 756 个有关联 PR，534 个无关联 PR，全部 534 个列入第 2 节，未人为截断；2027-01-02 本轮修复归档 #60086 后当前待解决候选为 533 个。
+- 扫描时全量 open issue 1290 个，其中 756 个有关联 PR，534 个无关联 PR，全部 534 个列入第 2 节，未人为截断；2027-01-02 已修复归档 #60086、#49230 后当前待解决候选为 532 个。
+
