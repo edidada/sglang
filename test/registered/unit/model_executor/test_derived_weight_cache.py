@@ -7,6 +7,9 @@ from unittest.mock import patch
 import torch
 from torch import nn
 
+from sglang.srt.model_executor.model_runner_components import (
+    weight_updater as updater_module,
+)
 from sglang.srt.model_executor.model_runner_components.weight_updater import (
     WeightUpdater,
     _unsupported_derived_weight_cache_error,
@@ -66,6 +69,74 @@ class TestDerivedWeightCache(CustomTestCase):
         self.assertFalse(success)
         self.assertIn("DSPINE direct weight updates", reason)
         torch.testing.assert_close(model.weight, previous, atol=0, rtol=0)
+
+
+class TestWeightCacheSessionGuard(CustomTestCase):
+    def _assert_session_rejected(self, mode):
+        model = nn.Linear(2, 2, bias=False, device="cpu")
+        updater = _make_updater(model)
+        loader = updater_module.DefaultModelLoader
+        with (
+            patch(
+                "sglang.srt.weight_cache.utils.get_model",
+                return_value=SimpleNamespace(weight_cache_mode=mode),
+            ),
+            patch.object(loader, "restore_weights_before_loading") as restore,
+            patch.object(loader, "postprocess_weights") as postprocess,
+            patch.object(updater_module, "post_load_weights") as post_load,
+            patch.object(updater_module, "_discard_pending_weight_halves") as discard,
+            patch.object(updater_module, "_unpaired_weight_halves_error") as unpaired,
+        ):
+            with self.assertRaisesRegex(
+                RuntimeError,
+                rf"\[weight_cache\] begin_weight_update is not supported while the "
+                rf"weight cache is active \(--weight-cache-mode {mode}\)",
+            ):
+                updater.begin_weight_update()
+            restore.assert_not_called()
+            discard.assert_not_called()
+
+            with self.assertRaisesRegex(
+                RuntimeError,
+                rf"\[weight_cache\] end_weight_update is not supported while the "
+                rf"weight cache is active \(--weight-cache-mode {mode}\)",
+            ):
+                updater.end_weight_update(run_post_load=True)
+            post_load.assert_not_called()
+            postprocess.assert_not_called()
+            unpaired.assert_not_called()
+
+    def test_client_mode_rejects_begin_and_end_before_mutation(self):
+        self._assert_session_rejected("client")
+
+    def test_daemon_mode_rejects_begin_and_end_before_mutation(self):
+        self._assert_session_rejected("daemon")
+
+    def test_off_mode_preserves_begin_and_end_behavior(self):
+        model = nn.Linear(2, 2, bias=False, device="cpu")
+        updater = _make_updater(model)
+        loader = updater_module.DefaultModelLoader
+        with (
+            patch(
+                "sglang.srt.weight_cache.utils.get_model",
+                return_value=SimpleNamespace(weight_cache_mode="off"),
+            ),
+            patch.object(loader, "restore_weights_before_loading") as restore,
+            patch.object(loader, "postprocess_weights") as postprocess,
+            patch.object(updater_module, "post_load_weights") as post_load,
+            patch.object(updater_module, "_discard_pending_weight_halves") as discard,
+            patch.object(
+                updater_module, "_unpaired_weight_halves_error", return_value=None
+            ) as unpaired,
+        ):
+            updater.begin_weight_update()
+            restore.assert_called_once_with(model, torch.device("cpu"))
+            discard.assert_called_once_with(model)
+
+            self.assertIsNone(updater.end_weight_update(run_post_load=True))
+            post_load.assert_called_once_with(model)
+            postprocess.assert_called_once_with(model, torch.device("cpu"))
+            unpaired.assert_called_once_with(model)
 
 
 class TestNativeDSparkWeightCompatibility(CustomTestCase):

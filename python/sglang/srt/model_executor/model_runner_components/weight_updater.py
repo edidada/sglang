@@ -431,6 +431,7 @@ class WeightUpdater:
 
     @_in_weight_scope
     def begin_weight_update(self: WeightUpdater) -> None:
+        assert_weight_cache_inactive("begin_weight_update")
         model = self.get_model()
         DefaultModelLoader.restore_weights_before_loading(
             model, torch.device(self.device)
@@ -442,6 +443,7 @@ class WeightUpdater:
     @_in_weight_scope
     def end_weight_update(self: WeightUpdater, *, run_post_load: bool) -> Optional[str]:
         """Finish the session; return why the update is incomplete, or None."""
+        assert_weight_cache_inactive("end_weight_update")
         model = self.get_model()
         if run_post_load:
             post_load_weights(model)
