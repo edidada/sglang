@@ -635,6 +635,7 @@ class Scheduler(
     # overrides init_load_publisher (which would otherwise not set it).
     _last_stall_publish_ts: float = float("-inf")
     # The reason the abort recorded in `_pending_chunked_abort_req` came with, if any.
+    _pending_chunked_abort_req: Optional[Req] = None
     _pending_chunked_abort_reason: Optional[FINISH_ABORT] = None
     kv_checksum_computer: Optional[KvChecksumComputer] = None
     # Unlimited-OCR collaborators; None for every other model.
@@ -8266,6 +8267,21 @@ class Scheduler(
         holds one `(running_batch, last_batch)` pair per PP micro-batch, none in
         flight. PD prefill keeps the chunked request and a prefill already handed
         to transfer."""
+        if self.decode_offload_manager is not None:
+            # Pending offload copies may still read the device KV that abort or
+            # retraction frees, and the paused decode loop never drains them.
+            self.decode_offload_manager.drain_before_retraction()
+
+        pending_abort = self._pending_chunked_abort_req
+        if (
+            pending_abort is not None
+            and pending_abort is self.chunked_req
+            and self.disaggregation_mode != DisaggregationMode.PREFILL
+        ):
+            # Settle a deferred chunked-prefill abort before retraction can
+            # requeue the cancelled chunk and drop its abort marker.
+            self.process_pending_chunked_abort()
+
         retract_reqs = []
         for running_batch, last_batch in batches:
             retract_reqs += [r for r in running_batch.reqs if not r.finished()]
@@ -8315,10 +8331,6 @@ class Scheduler(
         # The chunked, a staged or a dLLM request may also sit in a batch.
         retract_reqs = list(dict.fromkeys(retract_reqs))
 
-        if self.decode_offload_manager is not None:
-            # Pending offload copies may still read the device KV that retraction frees,
-            # and the paused decode loop never drains them.
-            self.decode_offload_manager.drain_before_retraction()
         reqs_to_abort = []
         if retract_reqs:
             reqs_to_abort = retract_all(
