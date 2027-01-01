@@ -17,17 +17,6 @@ class Nvfp4SourceConfig:
 
 
 import torch
-
-try:
-    from aiter.ops.triton.quant import dynamic_mxfp4_quant
-except ImportError:
-
-    def raise_aiter_import_error(*args, **kwargs):
-        raise ImportError(
-            "Failed to import aiter. Make sure AITER is installed and accessible."
-        )
-
-    dynamic_mxfp4_quant = raise_aiter_import_error
 from torch import nn
 
 from sglang.srt.environ import envs
@@ -147,9 +136,20 @@ def _is_equal_or_regex_match(
     return False
 
 
+def _resolve_dynamic_mxfp4_quant():
+    try:
+        from aiter.ops.triton.quant import dynamic_mxfp4_quant
+    except ImportError as exc:
+        raise ImportError(
+            "Failed to import aiter. Make sure AITER is installed and accessible."
+        ) from exc
+    return dynamic_mxfp4_quant
+
+
 # utility for tensor dims > 2 cases
 def b_dynamic_mxfp4_quant(x):
     h, b, d = x.shape
+    dynamic_mxfp4_quant = _resolve_dynamic_mxfp4_quant()
     x, x_scales = dynamic_mxfp4_quant(x.reshape(-1, d))
     return x.view(h, b, d // 2), x_scales.view(h, b, d // 32)
 

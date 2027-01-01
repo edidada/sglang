@@ -4,10 +4,15 @@ from sglang.test.ci.ci_register import register_cpu_ci
 
 register_cpu_ci(est_time=2, suite="base-a-test-cpu")
 
+import builtins
+import importlib.util
+import sys
 import unittest
+from unittest.mock import patch
 
 import torch
 
+import sglang.srt.layers.quantization.quark.utils as quark_utils
 from sglang.srt.layers.quantization.quark.utils import (
     e8m0_to_f32,
     should_ignore_layer,
@@ -121,6 +126,77 @@ class TestShouldIgnoreLayerFusedNames(CustomTestCase):
                 fused_mapping=QKV_MAPPING,
             )
         )
+
+
+class TestLazyAiterImport(CustomTestCase):
+    """Importing pure Quark utilities must not import the optional AITER backend."""
+
+    @staticmethod
+    def _load_isolated_module():
+        module_name = "_test_quark_utils_lazy_aiter"
+        spec = importlib.util.spec_from_file_location(
+            module_name, quark_utils.__file__
+        )
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        try:
+            spec.loader.exec_module(module)
+        finally:
+            sys.modules.pop(module_name, None)
+        return module
+
+    @staticmethod
+    def _guarded_import(imported):
+        real_import = builtins.__import__
+
+        def guarded_import(name, globals=None, locals=None, fromlist=(), level=0):
+            if name == "aiter" or name.startswith("aiter."):
+                imported.append(name)
+                raise OSError("simulated read-only AITER cache")
+            return real_import(name, globals, locals, fromlist, level)
+
+        return guarded_import
+
+    def test_import_does_not_resolve_aiter(self):
+        imported = []
+        with patch("builtins.__import__", new=self._guarded_import(imported)):
+            module = self._load_isolated_module()
+        self.assertEqual(imported, [])
+        self.assertTrue(hasattr(module, "deep_compare"))
+
+    def test_first_quantization_call_resolves_aiter(self):
+        module = self._load_isolated_module()
+        imported = []
+
+        class _FakeTensor:
+            shape = (1, 2, 4)
+
+            def reshape(self, *args):
+                return self
+
+        with patch("builtins.__import__", new=self._guarded_import(imported)):
+            with self.assertRaisesRegex(OSError, "simulated read-only AITER cache"):
+                module.b_dynamic_mxfp4_quant(_FakeTensor())
+        self.assertTrue(any(name.startswith("aiter") for name in imported))
+
+    def test_missing_aiter_raises_helpful_import_error(self):
+        module = self._load_isolated_module()
+        real_import = builtins.__import__
+
+        def missing_aiter(name, globals=None, locals=None, fromlist=(), level=0):
+            if name == "aiter" or name.startswith("aiter."):
+                raise ImportError("No module named 'aiter'")
+            return real_import(name, globals, locals, fromlist, level)
+
+        class _FakeTensor:
+            shape = (1, 2, 4)
+
+            def reshape(self, *args):
+                return self
+
+        with patch("builtins.__import__", new=missing_aiter):
+            with self.assertRaisesRegex(ImportError, "Failed to import aiter"):
+                module.b_dynamic_mxfp4_quant(_FakeTensor())
 
 
 if __name__ == "__main__":
