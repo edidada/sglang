@@ -1,539 +1,634 @@
-# SGLang 待解决 Issue 候选列表（供每小时定时任务取号）
+# SGLang 待解决 issue 候选池（只含 open 且无关联 PR）
 
-- 整理日期：2027-01-02
-- 数据来源：`sgl-project/sglang` 当日全部 open issue 快照（共 **1287** 条 issue，已剔除 PR），从中筛出 **403** 条候选，尽量覆盖所有“纯 Python / 文档 / 配置校验 / 可 CPU 单测”的问题
-- 目标仓库：`edidada/sglang`，分支 `edidada/ci`
-- 参考模板：`docs/issue-63425.md`（已解决 issue #63425 的完整流程：选号 -> docs 先提交设计 -> 改代码 -> GitHub Actions 编译与 CPU 单测 -> 回写结论）
-- 约束：本地 Win11 / WSL 均不编译、不跑 pytest/benchmark，只由 `.github/workflows/edidada-ci.yml`（EDIDADA CI）在 GitHub Actions 编译和跑 `base-a-test-cpu`
-- 重要：issue 状态每小时都在变，**每次取号前必须 `gh issue view <number> --repo sgl-project/sglang` 复核**：仍 open、无 assignee、无关联 PR、描述中的复现条件与当前分支代码一致
+- 扫描时间：2027-01-02（GitHub API 实时扫描 `sgl-project/sglang`）
+- 扫描结果：上游 open issue **1290** 个；其中已有关联 PR **756** 个（已归档为 `docs/issue-<编号>.md`，见 [`issue-solved-and-pr-index.md`](./issue-solved-and-pr-index.md)）；**真正待解决（open 且无关联 PR）534 个**，全部列在本文件第 2 节。
+- 已解决/已有 PR 的 issue 不再进入定时任务取号池，避免重复解决；定时任务每轮仍需用 `gh issue view` / GraphQL 复核候选是否仍为 open、无 assignee、无新关联 PR。
 
-## 0. 使用方式（给每小时定时任务）
+## 0. 定时任务执行流程（每轮解决一个，参考 #63425）
 
-1. 先看下面「第 1 节 优先取号队列」，按顺序取第一个仍未解决、且复核通过的 issue 编号；
-2. 把选中的编号先告知用户，再在 `docs/issue-<number>.md` 写问题分析/根因/修复思路并 `git commit`（文档提交可用 `[skip ci]`）；
-3. 改代码 + 在 `test/registered/unit/...` 新增 `register_cpu_ci(est_time=..., suite="base-a-test-cpu")` 回归测试，push 触发 EDIDADA CI；
-4. `gh run view <run-id>` 确认 success 后回写结论到 `docs/issue-<number>.md`，再次 push（`[skip ci]`）；
-5. 把该 issue 记入「第 3 节 已解决归档」并从候选池移除/标注已解决；
-6. 若复核发现 issue 需要 GPU/RDMA/多机/大模型权重才能验证、或已被他人认领/已有 PR，则跳过并在文档中标注原因，继续取下一个。
+1. 工作环境：Win11，仓库 `D:\develops\git\github\py\sglang`，分支 `edidada/ci`，`gh` 账号 `edidada`；**本地 Win11 与 WSL 都不编译、不跑 pytest/benchmark**。
+2. 从第 1 节优先队列（或第 2 节完整池按编号顺序）取一个 issue；先复核：
+   - `gh issue view <编号> --repo sgl-project/sglang --json number,title,state,body,labels,assignees,closedByPullRequestsReferences`
+   - 条件：`state == OPEN`、无 assignee、`closedByPullRequestsReferences` 为空、未被本仓库 `docs/issue-<编号>.md` 收录；不满足则跳过，在候选表标注原因并继续取下一个。
+   - 优先选择纯 Python / CPU 可单测的 issue（解析器、参数校验、配置、调度器状态机、文档、错误处理等）；GPU/NPU/RDMA/内核/性能类若无法在 CPU 复现则跳过，不要硬做。
+3. 先在 `docs/` 新增设计文档 `docs/issue-<编号>-design.md`（问题复现、根因、修复方案、测试计划），`git add` + `git commit -m "docs: add issue #<编号> fix design [skip ci]"`，先落设计再改代码。
+4. 修改 `python/sglang/...` 代码；在 `test/registered/unit/...` 新增纯 CPU 回归测试，使用 `register_cpu_ci(est_time=..., suite="base-a-test-cpu")` 注册。
+5. `git commit` 后 `git push origin edidada/ci`，触发 `.github/workflows/edidada-ci.yml`（EDIDADA CI）；用 `gh run list --repo edidada/sglang --branch edidada/ci --limit 3`、`gh run view <run-id> --repo edidada/sglang --log` 查看编译、import 与 `base-a-test-cpu` 测试结果；失败则修复后重新 push，直至 success（不要本地编译/测试）。
+6. 成功后，把问题、commit、修复文件、核心思路、测试方式与 CI success 结果回写到 `docs/issue-<编号>.md`，将该 issue 从本候选池移到已解决归档，并更新 `docs/issue-solved-and-pr-index.md`；提交 push（docs-only 可 `[skip ci]`）。同时到上游 issue 评论/核对（只读查询为主，除非用户明确要求，不向未授权上游仓库直接提 PR）。
+7. 若 issue 已被他人认领、已有 PR、无法复现或涉及平台无法在 CPU 测试，标记为跳过并继续下一个；每轮只解决一个编号。
 
-## 1. 优先取号队列（按顺序即可，均已在 2027-01-02 初筛）
+## 1. 优先取号队列（60 个，按“更可能在 CPU 修复”排序）
 
-| 顺序 | Issue | 推荐理由 / 预计改法 | CPU 验证方式 |
+| 序号 | Issue | 标题 | 标签 | 更新时间 |
+|---|---|---|---|---|
+| 1 | [#63295](https://github.com/sgl-project/sglang/issues/63295) | [Bug] [Apple] Native MLX with LoRA enabled crashes the scheduler on the first base-model request | 无 | 2026-12-30 |
+| 2 | [#62282](https://github.com/sgl-project/sglang/issues/62282) | [Feature] scheduler: Reduce Python work at the Rust TreeCore and server boundaries | 无 | 2026-12-31 |
+| 3 | [#61878](https://github.com/sgl-project/sglang/issues/61878) | [Feature] Document the numerical range of native BF16 rmsnorm_scale and consider an opt-in scaled path | 无 | 2026-12-26 |
+| 4 | [#61424](https://github.com/sgl-project/sglang/issues/61424) | [Feature] Generate a reference table for all Prometheus metrics (184 of 201 are not on the metrics page) | 无 | 2026-12-25 |
+| 5 | [#59601](https://github.com/sgl-project/sglang/issues/59601) | [Bug] arm64-cpu: SIGSEGV in init_cpu_threads_env() when numa_node_of_cpu() returns -1 (Docker Desktop / non-NUMA VMs) | 无 | 2026-12-19 |
+| 6 | [#59522](https://github.com/sgl-project/sglang/issues/59522) | [Feature] DeepEP v2: should SGLANG_DEEPEP_V2_NUM_MAX_DISPATCH_TOKENS_PER_RANK auto-derive its default instead of a flat 128? | 无 | 2026-12-19 |
+| 7 | [#58900](https://github.com/sgl-project/sglang/issues/58900) | [Feature] Upstream native Nemotron-Labs-Sigma inference support | 无 | 2026-12-17 |
+| 8 | [#58770](https://github.com/sgl-project/sglang/issues/58770) | [Bug] [InferHunt] `chat_parsing/response_parser._coerce` silently rounds >2^53 whole-number decimals (e.g. `9007199254740993.0` -> `9007199254740992`) for `integer` schemas | 无 | 2026-12-29 |
+| 9 | [#58539](https://github.com/sgl-project/sglang/issues/58539) | [Feature] decisions: Qwen4 opens many answers with a bold marker, so first-token label scoring loses that mass (yes/no, choice); plus measured cold / cache-hit / batched variance | 无 | 2026-12-15 |
+| 10 | [#57730](https://github.com/sgl-project/sglang/issues/57730) | [Bug] dsv4_request_window_copy: aliased overlapping copy CTA data race, negative-slot OOB read/write, ignored commit strides, and missing validation | 无 | 2026-12-23 |
+| 11 | [#57332](https://github.com/sgl-project/sglang/issues/57332) | [Bug] benchmark: --max-concurrency excludes client queueing from TTFT/E2E/goodput | 无 | 2026-12-12 |
+| 12 | [#57153](https://github.com/sgl-project/sglang/issues/57153) | [Feature] sampling: Support Trace Replay for Normal Decoding | 无 | 2026-12-11 |
+| 13 | [#56747](https://github.com/sgl-project/sglang/issues/56747) | [Bug] Qwen3.6-35B-A3B, TP4 + `--ep-size 4` + `--enable-torch-compile`: greedy answers turn to garbage after the first token whenever decode runs at batch size 1 | 无 | 2026-12-28 |
+| 14 | [#55926](https://github.com/sgl-project/sglang/issues/55926) | [Feature] [RFC] Support `thinking_temperature` for separate thinking and answer sampling | 无 | 2026-12-10 |
+| 15 | [#55816](https://github.com/sgl-project/sglang/issues/55816) | [Feature] DeepSeek-V4.1 Prefill VPP: Upstreaming Roadmap | 无 | 2026-12-10 |
+| 16 | [#55434](https://github.com/sgl-project/sglang/issues/55434) | [Feature] qwen4 tool-call parser: stream tool-call arguments incrementally | 无 | 2026-12-04 |
+| 17 | [#55024](https://github.com/sgl-project/sglang/issues/55024) | [Feature] Complete sgl-router gateway loopback mode over sglang.api.v1 | 无 | 2026-12-23 |
+| 18 | [#53934](https://github.com/sgl-project/sglang/issues/53934) | [Bug] --enable-return-routed-experts on ERNIE-4.5-VL: startup crash (config has `moe_k`, not `num_experts_per_tok`) and misplaced rows for mixed text/image batches | 无 | 2026-12-02 |
+| 19 | [#53747](https://github.com/sgl-project/sglang/issues/53747) | [Bug] Benchmark client copies the full token ID list for every prefix-only request | 无 | 2026-11-29 |
+| 20 | [#53079](https://github.com/sgl-project/sglang/issues/53079) | [Feature] rust/grpc: External DP-rank routing and disaggregation metadata parity on sglang.api.v1 | 无 | 2026-11-25 |
+| 21 | [#52995](https://github.com/sgl-project/sglang/issues/52995) | [Bug] Out-of-vocab or negative token ids in custom_logit_processor / token_ids_logprobs crash the engine or silently mis-ban tokens | 无 | 2026-11-28 |
+| 22 | [#51677](https://github.com/sgl-project/sglang/issues/51677) | [Feature] Return per-token predictions from /v1/classify | 无 | 2026-11-20 |
+| 23 | [#51316](https://github.com/sgl-project/sglang/issues/51316) | [Feature] api.v1: metadata-only media items on a P/D decode request | 无 | 2026-12-02 |
+| 24 | [#51223](https://github.com/sgl-project/sglang/issues/51223) | [Bug] /v1/responses subtracts 2 from max_output_tokens and rejects max_output_tokens=1 | 无 | 2026-12-04 |
+| 25 | [#50921](https://github.com/sgl-project/sglang/issues/50921) | [Feature] Prune unused final-layer FFN computation for next-token generation | 无 | 2026-11-17 |
+| 26 | [#50521](https://github.com/sgl-project/sglang/issues/50521) | [Bug][Humming] FP16 Stream-K GEMM produces NaNs for an exact-zero result | 无 | 2026-11-17 |
+| 27 | [#50501](https://github.com/sgl-project/sglang/issues/50501) | [Feature] [Rust server] Encode only what a multi-turn chat prompt appends to an earlier prompt | 无 | 2026-11-14 |
+| 28 | [#49494](https://github.com/sgl-project/sglang/issues/49494) | [Bug] scheduler_0 crashes with exit code -3 (SIGQUIT) during normal decode operation — no Python exception logged, likely C++ layer crash | 无 | 2026-11-12 |
+| 29 | [#49230](https://github.com/sgl-project/sglang/issues/49230) | [Bug] Quark utility import writes optional AITER cache before quantization | 无 | 2026-11-09 |
+| 30 | [#48703](https://github.com/sgl-project/sglang/issues/48703) | [Doc] sglang-diffusion guide subclasses ImageSamplingParams, which does not exist (the base class is SamplingParams) | 无 | 2026-11-10 |
+| 31 | [#48502](https://github.com/sgl-project/sglang/issues/48502) | [Bug] DeepSeek-V4.1-Flash: every inference request crashes with IndexError at logits_processor.py:692 on sglang 26396bf566 (empty hidden_states from V4.1 forward) | 无 | 2026-11-10 |
+| 32 | [#48465](https://github.com/sgl-project/sglang/issues/48465) | [Feature] Metric for time to first answer token (after reasoning) | 无 | 2026-11-04 |
+| 33 | [#48336](https://github.com/sgl-project/sglang/issues/48336) | [Bug] GLM-5.3-Flash + glm47 tool grammar: enable_thinking=false bans </think>, so generation always runs to max_tokens | 无 | 2026-11-04 |
+| 34 | [#48080](https://github.com/sgl-project/sglang/issues/48080) | [Feature]  Model registry: eager import of all model modules hides failures (one bad dependency → 0 models registered) and adds ~2 s startup | 无 | 2026-11-06 |
+| 35 | [#47409](https://github.com/sgl-project/sglang/issues/47409) | [Bug] Attention-DP ranks are indistinguishable to routers and dashboards: `KvMetrics.data_parallel_rank` is always 0 and Prometheus series omit `dp_rank` | 无 | 2026-11-25 |
+| 36 | [#47125](https://github.com/sgl-project/sglang/issues/47125) | [Bug] tokenizer post-load fixes ignore `--revision` (`revision` passed, `tokenizer_revision` read) | 无 | 2026-12-04 |
+| 37 | [#45841](https://github.com/sgl-project/sglang/issues/45841) | [Feature] Treat max_tokens as an upper bound when the prompt fits the context | 无 | 2026-11-19 |
+| 38 | [#45074](https://github.com/sgl-project/sglang/issues/45074) | [Feature] Offline batch runner for OpenAI batch files (follow-up to #7427) | 无 | 2026-11-03 |
+| 39 | [#44374](https://github.com/sgl-project/sglang/issues/44374) | [Feature] [RFC] Opt-in `toktier` tokenizer backend: exact incremental and chunk-parallel tokenization on the CPU | 无 | 2026-11-16 |
+| 40 | [#44187](https://github.com/sgl-project/sglang/issues/44187) | [Bug] Ordinary API key can trigger remote-instance weight export | 无 | 2026-12-04 |
+| 41 | [#44142](https://github.com/sgl-project/sglang/issues/44142) | [Feature] Carry the next-token embedding row in the distributed sampling exchange (no separate embedding collective) | 无 | 2026-12-03 |
+| 42 | [#42508](https://github.com/sgl-project/sglang/issues/42508) | [Bug] Scheduler aborts with `double free or corruption` inside the idle-loop invariant check (`session_held_tokens` walk); server hangs permanently afterwards | 无 | 2026-12-14 |
+| 43 | [#42110](https://github.com/sgl-project/sglang/issues/42110) | [Bug] [Responses API] Replayed Codex turn is split into three assistant blocks (phase check in _merge_consecutive_assistant_messages), so the model learns to end its turn before the tool call | 无 | 2026-11-15 |
+| 44 | [#40903](https://github.com/sgl-project/sglang/issues/40903) | [Bug] DeepSeek chunked-prefix prefill merges base-2 LSE into a natural-log merge_state_v2 (silent accuracy loss on every prefix-cache hit) | 无 | 2026-11-11 |
+| 45 | [#38183](https://github.com/sgl-project/sglang/issues/38183) | [Bug] transformers pin (5.12.1) incompatible with main: import sglang fails on both sides of the version line | 无 | 2026-11-10 |
+| 46 | [#38075](https://github.com/sgl-project/sglang/issues/38075) | [Feature] Enhancing api.v1 gRPC control plane and operability | 无 | 2026-12-30 |
+| 47 | [#36669](https://github.com/sgl-project/sglang/issues/36669) | [Bug] GLM-5.3-Flash thinking output degenerates into repeated '!' under multi-tool agentic prompts | 无 | 2026-11-06 |
+| 48 | [#18979](https://github.com/sgl-project/sglang/issues/18979) | [Feature] Profile the update weights from disk API of SGLang Diffusion | good first issue | 2026-11-24 |
+| 49 | [#18427](https://github.com/sgl-project/sglang/issues/18427) | [Feature] Carefully remove duplicated cotents in SGLang Docs and SGLang Cooklook | documentation, good first issue | 2026-12-25 |
+| 50 | [#3642](https://github.com/sgl-project/sglang/issues/3642) | [Feature] Automatically truncate when the maximum tokens are exceeded instead of throwing an error | good first issue | 2026-03-29 |
+| 51 | [#3365](https://github.com/sgl-project/sglang/issues/3365) | [Feature] support `gather` instead of `all_gather` when gathering the logits | good first issue, help wanted | 2026-10-04 |
+| 52 | [#3244](https://github.com/sgl-project/sglang/issues/3244) | [Feature] Add examples for running SGLang on Slurm | documentation, good first issue, help wanted | 2026-07-03 |
+| 53 | [#3050](https://github.com/sgl-project/sglang/issues/3050) | [Bug] Decode Throughput Inconsistency Between bench_serving and Engine Logs | good first issue, help wanted | 2026-12-07 |
+| 54 | [#62350](https://github.com/sgl-project/sglang/issues/62350) | [Proposal] [SAIL/PPU] DeepSeek-V4.1 TP=8 Rank-4 hidden-state amplification & DSPARK TARGET_VERIFY bad tokens (¾ / ½ / ¼) | 无 | 2026-12-28 |
+| 55 | [#61317](https://github.com/sgl-project/sglang/issues/61317) | [Report] Qwen3-8B LoRA r16 on B300: on 1 of 12 synthetic adapters, SGLang LoRA logprobs are ~1.25x further from a float64 reference than vLLM | 无 | 2026-12-24 |
+| 56 | [#60835](https://github.com/sgl-project/sglang/issues/60835) | [RFC] [Simulator] Preserve native SGLang CLI execution intent for CPU simulation and predictor consumption | 无 | 2026-12-23 |
+| 57 | [#60540](https://github.com/sgl-project/sglang/issues/60540) | [RFC] api.v1: Optional runtime ownership fencing for external controllers | 无 | 2026-12-24 |
+| 58 | [#59592](https://github.com/sgl-project/sglang/issues/59592) | [RFC] SymmEP: Zero-Dependency Native NVLink P2P/NVLS Symmetric-Memory MoE EP All-to-All | 无 | 2026-12-21 |
+| 59 | [#59016](https://github.com/sgl-project/sglang/issues/59016) | [Tracking] Unify chat rendering, tokenization, and reasoning state on sglang-processor | 无 | 2026-12-31 |
+| 60 | [#57870](https://github.com/sgl-project/sglang/issues/57870) | [RFC] Use XGrammar to draft tokens for structured outputs (GaaD) | 无 | 2026-12-18 |
+
+## 2. 完整待解决候选池（534 个，open 且无关联 PR）
+
+| Issue | 标题 | 标签 | 更新时间 |
 |---|---|---|---|
-| 1 | #63551 | `--enable-eplb` 未开 EP 时启动报空 `AssertionError`，改为带信息的 `ValueError` 并同步文档 | `ServerArgs` 参数校验单测 |
-| 2 | #63815 | `Qwen2ForCausalLM.set_embed_and_head()` 对 tied weight 重复 `del`，参照 llama 修复加 guard | stub 权重对象调用两次不抛异常 |
-| 3 | #63096 | 多轮 `server_traffic` 在请求覆盖 `stream=false` 时仍发送 `stream_options` | 构造请求覆盖参数断言 payload |
-| 4 | #63106 | InternLM 流式工具解析丢弃未定义 tool 后产生幽灵 `"{}"` tool call | 构造 token 流单测 |
-| 5 | #63508 | Mistral compact 流式解析把未知 tool markup 当文本并吞掉后续合法调用 | 构造未知 markup + 合法调用序列单测 |
-| 6 | #63627 | minimax-m3 重复 tool 参数导致流式重复 JSON key、非流式折叠成 list | 构造重复 key 参数分片单测 |
-| 7 | #63544 | stop string 被模型用更多 token 写出时漏截断 | stub tokenizer 构造多 token 命中 |
-| 8 | #61040 | v1.0.1 对 Qwen3.8-Flash-Next 自动选错 reasoning parser | 自动检测/parser 选择单测 |
-| 9 | #61007 | 多模态模型纯文本 Responses API 请求重复 BOS token | 构造 tokenizer/请求断言首 token |
-| 10 | #62367 | Embeddings Matryoshka 维度校验用了 `hidden_size` 而非实际输出宽度 | embedding 维度校验单测 |
-| 11 | #62193 | `--mem-fraction-static` 接受 >1.0，算出负 slack 并放大 KV 预算 | ServerArgs/预算计算单测 |
-| 12 | #61585 | 0 token prompt 进入 scheduler 或抛 IndexError，应返回 400 | 请求校验单测 |
-| 13 | #61805 | waiting-queue timeout 轮询重复 abort 排队中的 error stub，把错误换成 503 | scheduler 状态机单测 |
-| 14 | #61889 | 带 logprobs 请求在 mixed-chunk 下被 retract 时 scheduler AssertionError | scheduler retract 单测 |
-| 15 | #61307 | 多模态 image/audio URL loader 无条件 base64 decode，忽略声明编码 | URL 数据 loader 单测 |
-| 16 | #61304 | CLIPModel 权重 loader 补丁硬编码 `*.bin`，safetensors-only 加载失败 | loader 文件匹配单测 |
-| 17 | #61303 | MiMoProcessor `smart_resize` 在 min(h,w)<factor 时绕过 200:1 比例限制 | 图像尺寸工具函数单测 |
-| 18 | #61300 | `Hf3fsUsrBioClient.check` 用 `all()` 应为 `any()`，部分非法批次绕过检查 | 批次校验纯 Python 单测 |
-| 19 | #61299 | `ZmqEventPublisher.offset_endpoint_port` 破坏端口 0 且误判含 `inproc` 的 host | 端口/地址解析单测 |
-| 20 | #61129 | BERT rerank 与普通 `/encode` 混批时 HTTP 500 | 请求批处理/路由单测 |
-| 21 | #60580 | `/v1/responses`、`/v1/messages` 给每个 tool 注入 `"strict": false`，chat/completions 没有 | 请求 schema 转换单测 |
-| 22 | #60605 | `/v1/completions` 忽略 `generation_config.json` 默认值（`--sampling-defaults model`） | 采样参数解析单测 |
-| 23 | #60542 | `--config` YAML 无法设置 `BooleanOptionalAction` 的 `--flag/--no-flag` | ServerArgs YAML 解析单测 |
-| 24 | #60567 | xgrammar 后端静默丢弃多分支 allOf JSON Schema，接受任意 JSON | schema 转换单测 |
-| 25 | #60578 | Regex/EBNF 输出把 EOS 字符串当文本匹配导致提前结束 | grammar/停止条件单测 |
-| 26 | #63379 | `server_arguments.mdx` 13 行可选值少于 CLI 实际支持，逐项修正文档 | 文档+参数元数据一致性检查 |
-| 27 | #63235 | 文档仍教用户传已移除的 `--enable-dp-attention` | 全局检索替换/迁移说明 |
-| 28 | #62789 | Ascend 文档还在用已删除的 `offline_throughput` 模块 | 文档修正 |
-| 29 | #62757 | GLM-4.6V cookbook 生成不存在的 checkpoint 名 | 文档修正 |
-| 30 | #48703 | sglang-diffusion 指南继承不存在的 `ImageSamplingParams` | 文档修正 |
+| [#63960](https://github.com/sgl-project/sglang/issues/63960) | [Bug] ShardedStateLoader runs process_weights_after_loading before loading saved tensors (NVFP4 MoE sharded_state reload fails on v1.0.1) | 无 | 2027-01-01 |
+| [#63903](https://github.com/sgl-project/sglang/issues/63903) | [Bug] Signed int32 index overflow across MoE Triton kernels in ep_moe_kernels.py | 无 | 2027-01-01 |
+| [#63823](https://github.com/sgl-project/sglang/issues/63823) | [Bug] DeepSeek-V4.1: a short prompt behind a longer one with the same prefix is answered from late-layer KV that was never written for it | 无 | 2027-01-01 |
+| [#63811](https://github.com/sgl-project/sglang/issues/63811) | DSpark at batch 1 on a 70 W T4: alpha 2.17, c 4.44, speedup 0.71x | 无 | 2027-01-01 |
+| [#63727](https://github.com/sgl-project/sglang/issues/63727) | [Bug] sgl-router: `load_based` collapses without a shared L3 store, at a load `cache_aware` handles | 无 | 2027-01-01 |
+| [#63708](https://github.com/sgl-project/sglang/issues/63708) | [Feature] BF16 GEMM for 2-16 rows on Hopper (small-batch decode) | 无 | 2026-12-31 |
+| [#63707](https://github.com/sgl-project/sglang/issues/63707) | [Feature] flash-attn: FA4 SM90 decode auto split is slower than no split at head_dim 512, batch 32 | 无 | 2027-01-01 |
+| [#63706](https://github.com/sgl-project/sglang/issues/63706) | [Feature] Choose the decode attention backend by batch size | 无 | 2026-12-31 |
+| [#63694](https://github.com/sgl-project/sglang/issues/63694) | [Feature] Support multi-branch NGRAM speculative decoding for Qwen4-35B-A3B | 无 | 2026-12-31 |
+| [#63642](https://github.com/sgl-project/sglang/issues/63642) | [RFC] Reduce Pipeline-Parallel Host Synchronization with Framed Binary Metadata, Demand-Driven Receive-Ahead, and Local SHM Transport | 无 | 2026-12-31 |
+| [#63611](https://github.com/sgl-project/sglang/issues/63611) | [Feature] Benchmark session-aware radix eviction after prefix rewrites | 无 | 2026-12-31 |
+| [#63569](https://github.com/sgl-project/sglang/issues/63569) | [RFC] Coordinated Multi-GPU DP-Attention Prefill and Speculative Decoding for DFLASH | 无 | 2026-12-31 |
+| [#63550](https://github.com/sgl-project/sglang/issues/63550) | [NPU] [Roadmap] MiniMax-M3 Support & Optimization on Ascend A5 (arch35) | 无 | 2027-01-01 |
+| [#63295](https://github.com/sgl-project/sglang/issues/63295) | [Bug] [Apple] Native MLX with LoRA enabled crashes the scheduler on the first base-model request | 无 | 2026-12-30 |
+| [#63213](https://github.com/sgl-project/sglang/issues/63213) | [CI] [NPU] The NPU nightly on main has failed every night since 2026-12-08 (22/22 runs); the GLM-5.3 32P PCP GPQA case is SIGKILLed on the prefill node | 无 | 2026-12-30 |
+| [#63178](https://github.com/sgl-project/sglang/issues/63178) | [RFC] [NPU] Support Tencent Hy4.1-flash on Ascend | 无 | 2026-12-30 |
+| [#63156](https://github.com/sgl-project/sglang/issues/63156) | [RFC] Unified & Pluggable Multimodal Embedding Cache Offload for Colocated and EPD Deployments | 无 | 2026-12-30 |
+| [#63116](https://github.com/sgl-project/sglang/issues/63116) | [Feature] paged-experts: run the disk tier on Arm hosts (GH200 / GB200) | 无 | 2027-01-01 |
+| [#63054](https://github.com/sgl-project/sglang/issues/63054) | [Bug] kv-events: sgl-router and sgl-kv-indexer forget a block while the worker still caches a copy | 无 | 2026-12-30 |
+| [#62988](https://github.com/sgl-project/sglang/issues/62988) | [Bug] Vision attention backends silently drop window_size and sinks (MiMo-VL small text unreadable on Blackwell) | 无 | 2026-12-31 |
+| [#62859](https://github.com/sgl-project/sglang/issues/62859) | [Feature] Request checkpointing and live migration | 无 | 2026-12-29 |
+| [#62681](https://github.com/sgl-project/sglang/issues/62681) | [Feature] RFC: Heterogeneous PD Disaggregation with Format-Converting Transfers | 无 | 2026-12-29 |
+| [#62646](https://github.com/sgl-project/sglang/issues/62646) | [Bug] speculative: Draft tree branches are extended with another branch's draft KV cache | 无 | 2026-12-29 |
+| [#62559](https://github.com/sgl-project/sglang/issues/62559) | [Bug] glm_loop (GLM-5.4 Day-0): scatter/gather index-out-of-bounds crash under concurrent prefills with attention context-parallel | 无 | 2026-12-29 |
+| [#62550](https://github.com/sgl-project/sglang/issues/62550) | Work in progress: block-cost calibration and estimation for balanced PP | 无 | 2026-12-30 |
+| [#62533](https://github.com/sgl-project/sglang/issues/62533) | [NPU] Reduce host-bound bubble | 无 | 2026-12-29 |
+| [#62420](https://github.com/sgl-project/sglang/issues/62420) | [Feature] Unify inline MP4 video input support across Chat Completions, Messages and Responses | 无 | 2026-12-28 |
+| [#62398](https://github.com/sgl-project/sglang/issues/62398) | [Feature] [RFC] Multi-Future Drafting (MFD) as a speculative-decoding plugin | 无 | 2026-12-28 |
+| [#62350](https://github.com/sgl-project/sglang/issues/62350) | [Proposal] [SAIL/PPU] DeepSeek-V4.1 TP=8 Rank-4 hidden-state amplification & DSPARK TARGET_VERIFY bad tokens (¾ / ½ / ¼) | 无 | 2026-12-28 |
+| [#62349](https://github.com/sgl-project/sglang/issues/62349) | [RFC] Converged Model Loading Interface (Raw, Snapshot, VMM, and Live Updates) | RFC | 2026-12-31 |
+| [#62325](https://github.com/sgl-project/sglang/issues/62325) | [Bug] DeepSeek-V4/V4.1: response_format grammar enforced inside <think> when SGLANG_DEFAULT_THINKING=1, content is empty | bug | 2026-12-28 |
+| [#62314](https://github.com/sgl-project/sglang/issues/62314) | [Feature] Allow more than one long prompt in chunked prefill at a time | 无 | 2026-12-28 |
+| [#62282](https://github.com/sgl-project/sglang/issues/62282) | [Feature] scheduler: Reduce Python work at the Rust TreeCore and server boundaries | 无 | 2026-12-31 |
+| [#61878](https://github.com/sgl-project/sglang/issues/61878) | [Feature] Document the numerical range of native BF16 rmsnorm_scale and consider an opt-in scaled path | 无 | 2026-12-26 |
+| [#61582](https://github.com/sgl-project/sglang/issues/61582) | [RFC] Per-Forward Dynamic Expert Migration for SM90 MegaMoE (DeepGEMM + SGLang) | 无 | 2026-12-25 |
+| [#61424](https://github.com/sgl-project/sglang/issues/61424) | [Feature] Generate a reference table for all Prometheus metrics (184 of 201 are not on the metrics page) | 无 | 2026-12-25 |
+| [#61394](https://github.com/sgl-project/sglang/issues/61394) | [RFC] PP prefill for looped transformers: unroll the loop and split by the work of each layer | 无 | 2026-12-31 |
+| [#61365](https://github.com/sgl-project/sglang/issues/61365) | [Feature] Guard against generating from a partially prefilled prompt | 无 | 2026-12-25 |
+| [#61317](https://github.com/sgl-project/sglang/issues/61317) | [Report] Qwen3-8B LoRA r16 on B300: on 1 of 12 synthetic adapters, SGLang LoRA logprobs are ~1.25x further from a float64 reference than vLLM | 无 | 2026-12-24 |
+| [#61290](https://github.com/sgl-project/sglang/issues/61290) | [Feat][HiSparse] Periodic KV retrieval reuse (retrieve_stride / StrideKV) | 无 | 2026-12-24 |
+| [#61278](https://github.com/sgl-project/sglang/issues/61278) | [Feature] [RFC] [HiCache] Pluggable Auxiliary Memory Tier | 无 | 2026-12-30 |
+| [#61269](https://github.com/sgl-project/sglang/issues/61269) | [Feature] Expose model role alongside the active ForwardBatch for debugging | 无 | 2026-12-24 |
+| [#61212](https://github.com/sgl-project/sglang/issues/61212) | [Tracking] GLM-5.4 MXFP4-FP8 on 8× H20: validated fixes and launch configuration | 无 | 2026-12-31 |
+| [#60941](https://github.com/sgl-project/sglang/issues/60941) | Cannot join SGL slack Channel | 无 | 2026-12-31 |
+| [#60934](https://github.com/sgl-project/sglang/issues/60934) | Qwen4 BF16 TP8 + DFlash2 hangs in GDN/FLA extend on Hygon BW (DTK 26.04.1, sglang 0.5.23+hcu.dtk26041) | 无 | 2026-12-23 |
+| [#60835](https://github.com/sgl-project/sglang/issues/60835) | [RFC] [Simulator] Preserve native SGLang CLI execution intent for CPU simulation and predictor consumption | 无 | 2026-12-23 |
+| [#60673](https://github.com/sgl-project/sglang/issues/60673) | [Feature][RFC] Declare capabilities for all SGLang attention backends and make FA3 hardware-agnostic | 无 | 2026-12-24 |
+| [#60660](https://github.com/sgl-project/sglang/issues/60660) | [Tracking] SGLang Performance Optimization on RTX PRO 6000 Blackwell (SM120) | 无 | 2027-01-01 |
+| [#60553](https://github.com/sgl-project/sglang/issues/60553) | [Roadmap] KV Transfer Optimization in PD Disaggregation | 无 | 2026-12-29 |
+| [#60540](https://github.com/sgl-project/sglang/issues/60540) | [RFC] api.v1: Optional runtime ownership fencing for external controllers | 无 | 2026-12-24 |
+| [#60512](https://github.com/sgl-project/sglang/issues/60512) | [Feature] Docs: Cloud GPU deployment guide for Runcrate | 无 | 2026-12-22 |
+| [#60325](https://github.com/sgl-project/sglang/issues/60325) | [RFC] HiCacheNixlSegment: Pre-Allocated Segment-Ring Local NVMe Storage Backend for HiCache (NIXL POSIX) | 无 | 2026-12-21 |
+| [#60277](https://github.com/sgl-project/sglang/issues/60277) | [Bug] [ROCm] Qwen3.8-Flash-Next-FP8 with HiCache: scheduler aborts on a device-side assert in extend metadata once the KV pool saturates (regression in nightly 20261217) | 无 | 2026-12-22 |
+| [#60276](https://github.com/sgl-project/sglang/issues/60276) | [Bug] [ROCm] Qwen3.8-Flash-Next-FP8 with HiCache: scheduler aborts on a device-side assert in extend metadata once the KV pool saturates (regression in nightly 20261217) | 无 | 2026-12-21 |
+| [#60239](https://github.com/sgl-project/sglang/issues/60239) | [NVIDIA] Mistral 5 and Mistral Large 4 Perf Tracking (SM90 / SM100) | 无 | 2026-12-29 |
+| [#60165](https://github.com/sgl-project/sglang/issues/60165) | [Bug] muse_glimmer 1.5 + DFLASH on TP2 (sm_120): draft-verify CUDA graph capture hangs / server never becomes healthy | 无 | 2026-12-23 |
+| [#60115](https://github.com/sgl-project/sglang/issues/60115) | [Feature] [RFC] srt: Cold start in 30–65 s for 284B–2.8T LLMs (DSv4 Flash 137 → 31 s, GLM-5.3 341 → 44 s, DSv4 Pro 415 → 49 s, Kimi K3.1 Pro 2080 → 64 s | 无 | 2026-12-27 |
+| [#60109](https://github.com/sgl-project/sglang/issues/60109) | [CI] 5090-sm5 host: nvidia-smi hangs again since 2026-12-21 05:58 UTC, every 1-gpu-5090 job on it times out (recurrence of #58029) | 无 | 2026-12-21 |
+| [#60101](https://github.com/sgl-project/sglang/issues/60101) | [NPU] lm_head communication redundancy | 无 | 2026-12-21 |
+| [#60086](https://github.com/sgl-project/sglang/issues/60086) | [Bug] Empty state_wire ([]) stripped to None silently bypasses check_state_wire for Decode-only DRAFT_RING / CORRECTOR_RING | 无 | 2026-12-23 |
+| [#60062](https://github.com/sgl-project/sglang/issues/60062) | [Feature] Support Prefill-side HiCache L2 for DeepSeek-V4.1 CAKE NVFP4 sparse MLA on SM120 | 无 | 2026-12-21 |
+| [#59973](https://github.com/sgl-project/sglang/issues/59973) | [Tracking] Mistral 5 (Flash & Nano) Hopper (SM90) Performance | 无 | 2026-12-24 |
+| [#59950](https://github.com/sgl-project/sglang/issues/59950) | [Bug] Qwen3-VL / Qwen3.5 / Qwen3.8 video: long videos still OOM in one ViT forward and whole-video pixel upload; frame groups not enabled for Qwen3.5; double resize at factor 28 | 无 | 2026-12-21 |
+| [#59936](https://github.com/sgl-project/sglang/issues/59936) | [Bug] rotary_embedding reads/writes out of bounds when rot_dim > head_size (host wrapper does not validate rot_dim <= head_size) | 无 | 2026-12-20 |
+| [#59934](https://github.com/sgl-project/sglang/issues/59934) | [Bug] A cancelled chunked prefill can evict a live waiter during a retract pause | 无 | 2026-12-23 |
+| [#59872](https://github.com/sgl-project/sglang/issues/59872) | [Roadmap] Engine Snapshot and Replay for SGLang | 无 | 2026-12-30 |
+| [#59652](https://github.com/sgl-project/sglang/issues/59652) | [Feature] Honor per-request sampling seeds in UNO speculative decoding | 无 | 2026-12-20 |
+| [#59631](https://github.com/sgl-project/sglang/issues/59631) | [RFC] Batch-size-adaptive draft_token_num for NgramVerifyInput / CustomSpecAlgo tree workers | 无 | 2026-12-20 |
+| [#59629](https://github.com/sgl-project/sglang/issues/59629) | [NPU] [Roadmap] Muse Glimmer 1.5 (30B + DFlash-2) Day-0 Support & Optimization on Ascend 950 (arch35) | 无 | 2026-12-21 |
+| [#59601](https://github.com/sgl-project/sglang/issues/59601) | [Bug] arm64-cpu: SIGSEGV in init_cpu_threads_env() when numa_node_of_cpu() returns -1 (Docker Desktop / non-NUMA VMs) | 无 | 2026-12-19 |
+| [#59592](https://github.com/sgl-project/sglang/issues/59592) | [RFC] SymmEP: Zero-Dependency Native NVLink P2P/NVLS Symmetric-Memory MoE EP All-to-All | 无 | 2026-12-21 |
+| [#59591](https://github.com/sgl-project/sglang/issues/59591) | [RFC] Declarative MoE Execution, Weight-Layout & Capacity Budget Planner | 无 | 2026-12-21 |
+| [#59574](https://github.com/sgl-project/sglang/issues/59574) | SM120 sparse GQA prefill test compares bitwise; fails on a real RTX 5060 Ti | 无 | 2026-12-25 |
+| [#59522](https://github.com/sgl-project/sglang/issues/59522) | [Feature] DeepEP v2: should SGLANG_DEEPEP_V2_NUM_MAX_DISPATCH_TOKENS_PER_RANK auto-derive its default instead of a flat 128? | 无 | 2026-12-19 |
+| [#59503](https://github.com/sgl-project/sglang/issues/59503) | [Feature] TP block replication ("knapsack") for TP over slow inter-node links | 无 | 2026-12-18 |
+| [#59494](https://github.com/sgl-project/sglang/issues/59494) | [Feature][kv-control]: Soft eviction_priority (sum aggregation) & Hybrid Full+Mamba Support for OOB Session KV Control (#45189) | 无 | 2026-12-18 |
+| [#59463](https://github.com/sgl-project/sglang/issues/59463) | [Bug] Missing sliding-window settings in Phi-3, Mistral and StarCoder2 attention paths, with degraded long-prompt outputs observed on Phi-3 | 无 | 2026-12-20 |
+| [#59442](https://github.com/sgl-project/sglang/issues/59442) | [Bug] shortest-prefill-first starves long uncached prompts under sustained load (aging is off by default) | 无 | 2026-12-21 |
+| [#59263](https://github.com/sgl-project/sglang/issues/59263) | [Bug] Multi-node DP Attention startup can fail due to unnecessary port availability checks | 无 | 2026-12-19 |
+| [#59240](https://github.com/sgl-project/sglang/issues/59240) | [DeepSeek-V4.1] Prefill Indexer score tiles still OOM on long cold prompts; which fix direction is wanted? | 无 | 2026-12-21 |
+| [#59235](https://github.com/sgl-project/sglang/issues/59235) | [RFC] Partitioned unified-memory devices: quota detection and weight-aware KV sizing (follow-up to #47655) | 无 | 2027-01-01 |
+| [#59016](https://github.com/sgl-project/sglang/issues/59016) | [Tracking] Unify chat rendering, tokenization, and reasoning state on sglang-processor | 无 | 2026-12-31 |
+| [#59010](https://github.com/sgl-project/sglang/issues/59010) | [Bug] FA3 changes the last BF16 attention output between q_len 9 and 10 on H100 (head_dim=64) | 无 | 2026-12-29 |
+| [#59004](https://github.com/sgl-project/sglang/issues/59004) | [CI] 1-gpu-h100 PR jobs wait about 12 hours: H100 work per PR grew by a third in a week; proposals to cut it | ci | 2026-12-21 |
+| [#58999](https://github.com/sgl-project/sglang/issues/58999) | [Feature] Reuse the text prefix across different images on Qwen4-35B-A3B | 无 | 2026-12-18 |
+| [#58943](https://github.com/sgl-project/sglang/issues/58943) | [RFC] Bootstrap a weight cache daemon from a weight snapshot | 无 | 2026-12-17 |
+| [#58941](https://github.com/sgl-project/sglang/issues/58941) | [CI] Approved fork-PR workflow runs (including required Lint) sometimes stay queued with zero jobs | ci | 2026-12-17 |
+| [#58919](https://github.com/sgl-project/sglang/issues/58919) | [Feature] [HiCache] Support buffer_only with DCP for L3 storage | 无 | 2026-12-17 |
+| [#58900](https://github.com/sgl-project/sglang/issues/58900) | [Feature] Upstream native Nemotron-Labs-Sigma inference support | 无 | 2026-12-17 |
+| [#58770](https://github.com/sgl-project/sglang/issues/58770) | [Bug] [InferHunt] `chat_parsing/response_parser._coerce` silently rounds >2^53 whole-number decimals (e.g. `9007199254740993.0` -> `9007199254740992`) for `integer` schemas | 无 | 2026-12-29 |
+| [#58699](https://github.com/sgl-project/sglang/issues/58699) | [Roadmap][PD Disaggregation] Deferred Decode KV Allocation & Late Decode DP Placement (prefill_start + Router-Level Handoff) | 无 | 2026-12-31 |
+| [#58594](https://github.com/sgl-project/sglang/issues/58594) | [RFC] [NPU] Enable Ascend kernel evaluation with SGLang's RSI forward hot reload plugin | 无 | 2026-12-16 |
+| [#58539](https://github.com/sgl-project/sglang/issues/58539) | [Feature] decisions: Qwen4 opens many answers with a bold marker, so first-token label scoring loses that mass (yes/no, choice); plus measured cold / cache-hit / batched variance | 无 | 2026-12-15 |
+| [#58440](https://github.com/sgl-project/sglang/issues/58440) | DeepSeek-V4.1-Flash-1214: BOS-sensitive short-context collapse — regression and opt-in mitigation | 无 | 2026-12-23 |
+| [#58397](https://github.com/sgl-project/sglang/issues/58397) | [RFC] Extend automatic NUMA binding to additional accelerator backends | 无 | 2026-12-15 |
+| [#58235](https://github.com/sgl-project/sglang/issues/58235) | [Feature] Serve Cloudflare/clef-2 (Qwen4-MoE + joint schema head) on /v1/systemone | 无 | 2026-12-15 |
+| [#58049](https://github.com/sgl-project/sglang/issues/58049) | [NPU] Follow-up: align FP8 SwiGLU clamp-before-SiLU and move npu_clipped_swiglu into sgl-kernel-npu | 无 | 2026-12-18 |
+| [#57998](https://github.com/sgl-project/sglang/issues/57998) | [RFC] EPD: Let Prefill provide the final multimodal prompt layout to Decode | 无 | 2026-12-16 |
+| [#57965](https://github.com/sgl-project/sglang/issues/57965) | [Bug] DeepGEMM MoE auto layout makes eager prefill output depend on free GPU memory | 无 | 2026-12-14 |
+| [#57902](https://github.com/sgl-project/sglang/issues/57902) | [Feature/Bug] DSpark enforces speculative_num_draft_tokens == gamma + 1, blocking shorter offload-friendly draft lengths (k < 8) | 无 | 2026-12-14 |
+| [#57870](https://github.com/sgl-project/sglang/issues/57870) | [RFC] Use XGrammar to draft tokens for structured outputs (GaaD) | 无 | 2026-12-18 |
+| [#57738](https://github.com/sgl-project/sglang/issues/57738) | [Bug] (v0.5.17 and earlier): silent multimodal feature corruption via CUDA IPC pool CPU-acknowledge race — independently confirmed by dynamic analysis (fixed on main by #33949) | 无 | 2026-12-13 |
+| [#57730](https://github.com/sgl-project/sglang/issues/57730) | [Bug] dsv4_request_window_copy: aliased overlapping copy CTA data race, negative-slot OOB read/write, ignored commit strides, and missing validation | 无 | 2026-12-23 |
+| [#57725](https://github.com/sgl-project/sglang/issues/57725) | [Bug] HiCache buffer_only: grid-aligned final GDN/Mamba checkpoint can limit external-storage prefix reuse (32K: 87.5% → 99.8%) | 无 | 2026-12-21 |
+| [#57723](https://github.com/sgl-project/sglang/issues/57723) | [Feature] KV-preserving drain: move idle session KV to surviving workers before a worker shuts down | 无 | 2026-12-13 |
+| [#57711](https://github.com/sgl-project/sglang/issues/57711) | EOL/unsupported dependency pins (found with eolaudit) | 无 | 2026-12-13 |
+| [#57709](https://github.com/sgl-project/sglang/issues/57709) | [diffusion] LTX-2.3 eval requests (rollout=False) fail with 500 at guidance_scale 1.0 | 无 | 2026-12-13 |
+| [#57676](https://github.com/sgl-project/sglang/issues/57676) | [Bug] gguf: ggml_dequantize segfaults (null function pointer) for unquantized F32/F16/BF16 and unsupported types | 无 | 2026-12-23 |
+| [#57587](https://github.com/sgl-project/sglang/issues/57587) | [RFC] Keeping SGLang's FA4 kernels in sync with upstream FlashAttention | 无 | 2026-12-20 |
+| [#57486](https://github.com/sgl-project/sglang/issues/57486) | [Bug] Mori PD transfer backend accepts unauthenticated REGISTER/TRANSFER control messages and unbounded memory-descriptor lists on the prefill rank socket | 无 | 2026-12-12 |
+| [#57482](https://github.com/sgl-project/sglang/issues/57482) | [Feature] Hidden states for radix-cache hits (or a per-request cache bypass) with --enable-return-aux-hidden-states | 无 | 2026-12-12 |
+| [#57431](https://github.com/sgl-project/sglang/issues/57431) | # [Bug] DeepSeek-V4.1 SWA cache on H200 skips reference FP8 G32 rounding on RoPE channels | 无 | 2026-12-14 |
+| [#57333](https://github.com/sgl-project/sglang/issues/57333) | [Perf] cookbook: SM120 MTP recipes omit --linear-attn-verify-backend triton, disabling lossless GDN ring (~12% KV pool) | 无 | 2026-12-15 |
+| [#57332](https://github.com/sgl-project/sglang/issues/57332) | [Bug] benchmark: --max-concurrency excludes client queueing from TTFT/E2E/goodput | 无 | 2026-12-12 |
+| [#57311](https://github.com/sgl-project/sglang/issues/57311) | [NVIDIA] Qwen4-35B-A3B Blackwell Perf Tracking | 无 | 2027-01-01 |
+| [#57277](https://github.com/sgl-project/sglang/issues/57277) | [Bug] OOB memory accesses, ignored inner strides, int32 offset overflows, and no_combine remote-route leakage in ep_moe_kernels.py / deep_gemm.py | 无 | 2026-12-11 |
+| [#57153](https://github.com/sgl-project/sglang/issues/57153) | [Feature] sampling: Support Trace Replay for Normal Decoding | 无 | 2026-12-11 |
+| [#57123](https://github.com/sgl-project/sglang/issues/57123) | [Bug][SM100] _use_jit_softmax() lacks vocab_size capacity guard — crashes softmax.cuh:321 on B200 with Qwen4 (vocab_size=248320) | 无 | 2026-12-10 |
+| [#57059](https://github.com/sgl-project/sglang/issues/57059) | [Bug] Scheduler dies with AssertionError in add_input_logprob_return_values (len(input_token_logprobs_val) != relevant_tokens_len) when an echo+logprobs completion runs in a busy chunked-prefill batch (Qwen3.5-4B) | 无 | 2026-12-25 |
+| [#57030](https://github.com/sgl-project/sglang/issues/57030) | [Bug] pd: Mooncake TCP KV transfers fail at page size 1 once the decode server has running requests | 无 | 2026-12-16 |
+| [#57022](https://github.com/sgl-project/sglang/issues/57022) | [Bug] Deterministic mode: Qwen4 sparse-attention (QSA) decode on SM120 still depends on batch size (FlashInfer trtllm KV split) | 无 | 2026-12-15 |
+| [#56990](https://github.com/sgl-project/sglang/issues/56990) | [Bug] DSpark: a prefill that fits in free request slots can wait for the decode batch to drain | 无 | 2026-12-10 |
+| [#56938](https://github.com/sgl-project/sglang/issues/56938) | [Performance] v1.0.0: Humming indexed decode loses 33% throughput per GPU from EP4 to EP8 at fixed local batch on H20 | 无 | 2026-12-10 |
+| [#56924](https://github.com/sgl-project/sglang/issues/56924) | dgx spark CI in sglang | 无 | 2026-12-10 |
+| [#56891](https://github.com/sgl-project/sglang/issues/56891) | [Bug] Qwen4-35B-A3B EAGLE (NEXTN) verify crashes with "invalid resource handle" on SM89 (L20) | 无 | 2026-12-14 |
+| [#56873](https://github.com/sgl-project/sglang/issues/56873) | [Bug] [AMD] v1.0.0 MI300X image: routed-expert swiglu_limit not applied (bundled aiter 581579ab); fixed on main | 无 | 2026-12-10 |
+| [#56830](https://github.com/sgl-project/sglang/issues/56830) | [Feature] Fail closed after a partial online weight update and report the update state | 无 | 2026-12-09 |
+| [#56747](https://github.com/sgl-project/sglang/issues/56747) | [Bug] Qwen3.6-35B-A3B, TP4 + `--ep-size 4` + `--enable-torch-compile`: greedy answers turn to garbage after the first token whenever decode runs at batch size 1 | 无 | 2026-12-28 |
+| [#56708](https://github.com/sgl-project/sglang/issues/56708) | [Feature] Support black-forest-labs/flung-8b (language flow model) | 无 | 2026-12-09 |
+| [#56703](https://github.com/sgl-project/sglang/issues/56703) | [Bug][NPU] DSV4 on Ascend A2: deterministic 507018 (0x2a, EL0004) during steady-state decode — config variables ruled out | 无 | 2026-12-09 |
+| [#56702](https://github.com/sgl-project/sglang/issues/56702) | [Discussion] marlin (dense GEMM): same unsynchronized stage refill as the MoE kernel | 无 | 2026-12-11 |
+| [#56700](https://github.com/sgl-project/sglang/issues/56700) | [Bug] nightly-cu134 does not get published for 6 days, as ARM build job fails | 无 | 2026-12-09 |
+| [#56620](https://github.com/sgl-project/sglang/issues/56620) | [Feature] dumper: Record the executed module tree and call stacks alongside tensor dumps | 无 | 2026-12-10 |
+| [#56582](https://github.com/sgl-project/sglang/issues/56582) | [Bug] [NPU] Unquantized MoE: FRACTAL_NZ format corruption on in-place weight reload (RL weight updates) | 无 | 2026-12-09 |
+| [#56528](https://github.com/sgl-project/sglang/issues/56528) | [Bug] PD accepts a decode with a different --mamba-ssm-dtype of the same width | 无 | 2026-12-09 |
+| [#56521](https://github.com/sgl-project/sglang/issues/56521) | [Bug] `begin_weight_update` and `end_weight_update` omit the `--weight-cache-mode` guard, mutating shared CUDA IPC master weights in place | 无 | 2026-12-09 |
+| [#56505](https://github.com/sgl-project/sglang/issues/56505) | [Bug] Deterministic inference: propagate batch-invariant tuning to Humming indexed MoE | 无 | 2026-12-09 |
+| [#56470](https://github.com/sgl-project/sglang/issues/56470) | [Bug] softcap.py: grid puts num_tokens on CUDA grid axis Y, crashing with CUDA invalid argument at >= 65536 tokens | 无 | 2026-12-24 |
+| [#56469](https://github.com/sgl-project/sglang/issues/56469) | [Bug] mxfp8_swizzled_triton.py: _mx_e8m0_from_amax clamps E8M0 exponent 255 to 247, turning +inf/NaN into finite values | 无 | 2026-12-09 |
+| [#56468](https://github.com/sgl-project/sglang/issues/56468) | [Bug] attn_residual.py: _score_kernel writes out of bounds past scores[T, 16] when nvb >= 16 | 无 | 2026-12-09 |
+| [#56396](https://github.com/sgl-project/sglang/issues/56396) | [Bug] linker: prefetch mode evicts read-back KV before its request is scheduled | 无 | 2026-12-16 |
+| [#56267](https://github.com/sgl-project/sglang/issues/56267) | [RFC] [Ascend] Establish SGLang NPU development skills | 无 | 2026-12-26 |
+| [#56209](https://github.com/sgl-project/sglang/issues/56209) | [Cookbook / Benchmark] Qwen4-35B-A3B NVFP4 (Baseline / MTP / DFlash2) on RTX 5090 (SM120): cc=1 benchmarks and recipe feedback | 无 | 2026-12-08 |
+| [#56189](https://github.com/sgl-project/sglang/issues/56189) | [Bug] Context Parallel (attn-cp-size=2) + EAGLE on B300 with GLM-5.3 (MLA/DSA): startup assert in dense-fp8 DeepGEMM scale TMA alignment (v0.5.2x) and scheduler→detokenizer deadlock after the first CP batch (v1.0.x) | 无 | 2026-12-14 |
+| [#56109](https://github.com/sgl-project/sglang/issues/56109) | [Bug] HiCache storage still reloads stale KV after update_weights_from_disk(flush_cache=True) in v1.0.0 | 无 | 2026-12-08 |
+| [#56098](https://github.com/sgl-project/sglang/issues/56098) | [Feature] diffusion: Support ABot-World 0.5 Iris (realtime action-controlled world model) | new-model, diffusion | 2026-12-22 |
+| [#56060](https://github.com/sgl-project/sglang/issues/56060) | [Feature] Ergo: support EPLB / non-contiguous expert placement — TP==EP prefill loses 10–25% to per-layer expert imbalance | 无 | 2026-12-07 |
+| [#56029](https://github.com/sgl-project/sglang/issues/56029) | [Feature] Include effective calibration and native recurrent-state representation in shared HiCache identities | 无 | 2026-12-08 |
+| [#55997](https://github.com/sgl-project/sglang/issues/55997) | [RFC] Expert-Aware Decode Batching for Paged-Experts | 无 | 2026-12-19 |
+| [#55996](https://github.com/sgl-project/sglang/issues/55996) | NPU Model Coverage & Automated Validation | npu, diffusion | 2026-12-26 |
+| [#55994](https://github.com/sgl-project/sglang/issues/55994) | bench_one_batch --prompt-filename reports throughput and input_len from --input-len, not from the prompts it ran | 无 | 2026-12-07 |
+| [#55973](https://github.com/sgl-project/sglang/issues/55973) | [RFC] Zero-patch frontier-model onboarding for out-of-tree platforms | 无 | 2026-12-17 |
+| [#55951](https://github.com/sgl-project/sglang/issues/55951) | [RFC] Resident Block-Sparse Split-KV Attention for Hopper dLLM Block Extend | 无 | 2026-12-29 |
+| [#55926](https://github.com/sgl-project/sglang/issues/55926) | [Feature] [RFC] Support `thinking_temperature` for separate thinking and answer sampling | 无 | 2026-12-10 |
+| [#55925](https://github.com/sgl-project/sglang/issues/55925) | [Feature] Evaluate MFlashKV integration for SSD-backed KV caching | 无 | 2026-12-13 |
+| [#55922](https://github.com/sgl-project/sglang/issues/55922) | [Feature] [RFC] Add an optional MFlashKV backend to the SGLang Unified Cache Linker | 无 | 2026-12-08 |
+| [#55882](https://github.com/sgl-project/sglang/issues/55882) | [Bug] Model loads successfully when the checkpoint is missing tensors | 无 | 2026-12-07 |
+| [#55820](https://github.com/sgl-project/sglang/issues/55820) | [Bug] Deterministic inference: dense AWQ/GPTQ (Marlin) linear layers are batch-variant on SM89, although same-order replays are identical | 无 | 2026-12-06 |
+| [#55816](https://github.com/sgl-project/sglang/issues/55816) | [Feature] DeepSeek-V4.1 Prefill VPP: Upstreaming Roadmap | 无 | 2026-12-10 |
+| [#55809](https://github.com/sgl-project/sglang/issues/55809) | [Feature] [NPU] MiniMax-H3 acceleration roadmap | 无 | 2026-12-18 |
+| [#55744](https://github.com/sgl-project/sglang/issues/55744) | [Playground] Verified cell: rtxpro6000 / 35b-a3b / fp8 / dflash2 / single | 无 | 2026-12-06 |
+| [#55739](https://github.com/sgl-project/sglang/issues/55739) | [Bug] Qwen4 (`qwen4` branch): `--kv-cache-dtype nvfp4` crashes at startup with `KeyError: 'float4_e2m1fn_x2'` instead of an argument error | 无 | 2026-12-08 |
+| [#55729](https://github.com/sgl-project/sglang/issues/55729) | [RFC] Landing QuACK kernels in SGLang | 无 | 2026-12-13 |
+| [#55722](https://github.com/sgl-project/sglang/issues/55722) | [Bug] H20: no BF16 fused-MoE Triton config at E=128,N=768 in triton_3_8_0 (H20 ships FP8 only) | 无 | 2026-12-13 |
+| [#55655](https://github.com/sgl-project/sglang/issues/55655) | [Feature] DSpark: record rollout anchor / rejection positions for Rollout Anchor Replay (RAR) draft co-training | 无 | 2026-12-05 |
+| [#55639](https://github.com/sgl-project/sglang/issues/55639) | [Bug] HiCache HF3FS and EIC L3: pipeline stages share storage keys and load each other's KV | 无 | 2026-12-05 |
+| [#55529](https://github.com/sgl-project/sglang/issues/55529) | [Feature] [RFC] diffusion/minimax-h3: a tile decode schedule hook in the video VAE, so a backend can schedule tiles across temporal windows | 无 | 2026-12-05 |
+| [#55495](https://github.com/sgl-project/sglang/issues/55495) | [Feature] [RFC] ZenMargin attention backend: two-limb NVFP4 attention and KV cache on SM120 (prefill + decode) | 无 | 2026-12-05 |
+| [#55492](https://github.com/sgl-project/sglang/issues/55492) | [Feature] diffusion: 4-bit (NVFP4) attention computed directly on the causal K/V cache (ZenAttention) | 无 | 2026-12-05 |
+| [#55434](https://github.com/sgl-project/sglang/issues/55434) | [Feature] qwen4 tool-call parser: stream tool-call arguments incrementally | 无 | 2026-12-04 |
+| [#55419](https://github.com/sgl-project/sglang/issues/55419) | [Tracking] Qwen3.8-Flash-Next (qwen4_exp) performance optimization on Hopper (SM90) | 无 | 2026-12-10 |
+| [#55394](https://github.com/sgl-project/sglang/issues/55394) | sglang: no pip path for RDNA iGPU (gfx1151) — torch pin gap + CDNA-only srt_hip extras | 无 | 2026-12-05 |
+| [#55390](https://github.com/sgl-project/sglang/issues/55390) | [Perf] hicache: Parallelize uncached FastFile prefix probes | 无 | 2026-12-04 |
+| [#55340](https://github.com/sgl-project/sglang/issues/55340) | [Roadmap] Simulation-Accelerated Framework for Closed-Loop Auto-Optimization of LLM Inference | 无 | 2026-12-10 |
+| [#55337](https://github.com/sgl-project/sglang/issues/55337) | [Roadmap] Live code update: swap edits into a running engine | 无 | 2026-12-12 |
+| [#55312](https://github.com/sgl-project/sglang/issues/55312) | [Roadmap] HiCache: Mooncake placement affinity keeps L3 prefixes readable after losing a segment | roadmap | 2026-12-07 |
+| [#55298](https://github.com/sgl-project/sglang/issues/55298) | [NPU] [Roadmap] Qwen4-35B-A3B Day-0 Support & Optimization on Ascend 950 & 910B (arch35 / arch22) | 无 | 2026-12-22 |
+| [#55240](https://github.com/sgl-project/sglang/issues/55240) | AMD Qwen4 Day-0 | 无 | 2026-12-18 |
+| [#55169](https://github.com/sgl-project/sglang/issues/55169) | [Tracking] Remove sglang-mm: one Rust image library, dynamo-multimodal | 无 | 2026-12-30 |
+| [#55167](https://github.com/sgl-project/sglang/issues/55167) | [Tracking] Upstream sglang-miles v1.0.0 to main | 无 | 2026-12-16 |
+| [#55108](https://github.com/sgl-project/sglang/issues/55108) | [Feature] Serve Amazon Ergo on Hopper (SM90) via W4AFP8 (INT4 experts + FP8 activations) | 无 | 2026-12-03 |
+| [#55056](https://github.com/sgl-project/sglang/issues/55056) | [Bug] Main server process initializes CUDA at import, so idle GPUs stay at boost clocks and CUDA_DISABLE_PERF_BOOST can't be set by a flag | 无 | 2026-12-04 |
+| [#55055](https://github.com/sgl-project/sglang/issues/55055) | [RFC] Share the API server and make routing policies optional | 无 | 2026-12-03 |
+| [#55024](https://github.com/sgl-project/sglang/issues/55024) | [Feature] Complete sgl-router gateway loopback mode over sglang.api.v1 | 无 | 2026-12-23 |
+| [#54960](https://github.com/sgl-project/sglang/issues/54960) | [Feature] Experimental Ascend 310P backend support | 无 | 2026-12-08 |
+| [#54910](https://github.com/sgl-project/sglang/issues/54910) | [Bug] Inkling2 on GB10 (sm_121): FA4 extend fails with CUDA_LAUNCH_INVALID_CONFIG after a long cached prefix | 无 | 2026-12-09 |
+| [#54798](https://github.com/sgl-project/sglang/issues/54798) | [Feat] rust-server: KV cache events, publishing, and snapshots | 无 | 2026-12-20 |
+| [#54780](https://github.com/sgl-project/sglang/issues/54780) | [Feature] FP8 keys with FP4 values as a KV cache recipe | 无 | 2026-12-09 |
+| [#54713](https://github.com/sgl-project/sglang/issues/54713) | [Bug] Dense AWQ Marlin GEMM intermittently returns incorrect results on SM86 | 无 | 2026-12-02 |
+| [#54705](https://github.com/sgl-project/sglang/issues/54705) | [Feature] KV events: let a subscriber ask the engine for a snapshot of its cache state | 无 | 2026-12-31 |
+| [#54630](https://github.com/sgl-project/sglang/issues/54630) | [Bug] v0.5.23: align TVM-FFI stream during FlashInfer autotuning without upgrading FlashInfer | 无 | 2026-12-02 |
+| [#54570](https://github.com/sgl-project/sglang/issues/54570) | [Bug] GLM-5.3-Flash-Mix AWQ-Marlin: degenerate output and weight-load failure on main | 无 | 2026-12-02 |
+| [#54553](https://github.com/sgl-project/sglang/issues/54553) | [Feature] RFC: Bind pre-published embedding tables in Unified Engram Storage | 无 | 2026-12-02 |
+| [#54488](https://github.com/sgl-project/sglang/issues/54488) | [Feature] Consider TileLang as an optional kernel implementation path for Metal | 无 | 2026-12-01 |
+| [#54418](https://github.com/sgl-project/sglang/issues/54418) | [RFC] DeepSeek-V4.1 on SM80 (A100/A800) | 无 | 2026-12-05 |
+| [#54347](https://github.com/sgl-project/sglang/issues/54347) | [DSV4] DeepSeekV4TokenToKVPool has no move_kv_cache: generic speculative accept-move (model-free NGRAM) dies at first verify | 无 | 2026-12-01 |
+| [#54290](https://github.com/sgl-project/sglang/issues/54290) | [Bug] Baichuan2-13B-Base silently drops ALiBi on CUDA under default attention selection | 无 | 2026-12-01 |
+| [#54272](https://github.com/sgl-project/sglang/issues/54272) | [Feature] Gumbel watermarking stops after 4096 distinct contexts | 无 | 2026-12-01 |
+| [#54259](https://github.com/sgl-project/sglang/issues/54259) | Nvidia Collaboration Roadmap (2026 Q4 / 2027 Q1) | 无 | 2026-12-17 |
+| [#54232](https://github.com/sgl-project/sglang/issues/54232) | [Feature / Regression] sgl-router does not support TLS encrypted communication to sglang AI inference but was supported on sgl-model-gateway | 无 | 2026-12-04 |
+| [#54161](https://github.com/sgl-project/sglang/issues/54161) | [Bug] Device memory outside the KV/mamba pool grows monotonically on a hybrid Mamba/GDN embedding server (v0.5.23); only a restart reclaims it | 无 | 2026-12-29 |
+| [#54117](https://github.com/sgl-project/sglang/issues/54117) | [HiCache] page_first vs page_first_direct, and a kernel backend for page_first_direct | 无 | 2026-11-30 |
+| [#54075](https://github.com/sgl-project/sglang/issues/54075) | [Feature] [RFC] diffusion: IC-LoRA (reference-video conditioning) for LTX-2.x | 无 | 2026-12-04 |
+| [#54037](https://github.com/sgl-project/sglang/issues/54037) | [RFC] api.v1: Resume an existing Decode generation after gRPC disconnect | 无 | 2026-12-01 |
+| [#54017](https://github.com/sgl-project/sglang/issues/54017) | [Bug] Gemma-3 multimodal silently breaks bidirectional image attention under Triton chunked prefill (and silently drops images without --enable-multimodal) | 无 | 2026-11-30 |
+| [#53958](https://github.com/sgl-project/sglang/issues/53958) | [Bug] Cannot buid sglang-kernel for Metal | 无 | 2026-11-30 |
+| [#53934](https://github.com/sgl-project/sglang/issues/53934) | [Bug] --enable-return-routed-experts on ERNIE-4.5-VL: startup crash (config has `moe_k`, not `num_experts_per_tok`) and misplaced rows for mixed text/image batches | 无 | 2026-12-02 |
+| [#53918](https://github.com/sgl-project/sglang/issues/53918) | [Bug] Native multimodal /generate batch occasionally returns another image’s description under the correct request ID | 无 | 2026-11-29 |
+| [#53905](https://github.com/sgl-project/sglang/issues/53905) | [RL] --rl-on-policy-target fsdp downgrades logprobs to BF16 and crashes on TPU | 无 | 2026-11-30 |
+| [#53791](https://github.com/sgl-project/sglang/issues/53791) | [Feature][NPU] Support MemFabric-backed Engram host offload on Ascend A3/A5 | 无 | 2026-12-01 |
+| [#53747](https://github.com/sgl-project/sglang/issues/53747) | [Bug] Benchmark client copies the full token ID list for every prefix-only request | 无 | 2026-11-29 |
+| [#53712](https://github.com/sgl-project/sglang/issues/53712) | [Roadmap] hicache/linker: load-back and backup performance | 无 | 2026-12-27 |
+| [#53698](https://github.com/sgl-project/sglang/issues/53698) | [PD][RFC] Versioned wire format for the PD control plane | 无 | 2026-12-16 |
+| [#53694](https://github.com/sgl-project/sglang/issues/53694) | [Feature] Evaluate opt-in BF16 GEMV support on L4 for EXAONE batch-1 decode | 无 | 2026-11-28 |
+| [#53585](https://github.com/sgl-project/sglang/issues/53585) | [CI] diffusion-4-gpu-b200 fails on main: HF 401 on gated FLUX.2-dev and ideogram-4-fp8 | 无 | 2026-11-27 |
+| [#53563](https://github.com/sgl-project/sglang/issues/53563) | [CI] extra-b-test-8-gpu-h200 fails on main: socket.gaierror resolving the runner hostname in MooncakeTestServices | 无 | 2026-11-27 |
+| [#53560](https://github.com/sgl-project/sglang/issues/53560) | [RFC] Runtime Scheduling Policy Registration and Hot Switching | 无 | 2026-11-27 |
+| [#53552](https://github.com/sgl-project/sglang/issues/53552) | [CI] Shared GITHUB_TOKEN quota (15k/h) runs out daily at ~08:55–09:20 UTC; CI jobs fail with "API rate limit exceeded for installation" | 无 | 2026-11-28 |
+| [#53510](https://github.com/sgl-project/sglang/issues/53510) | Cache-aware scheduling builds a temporary radix tree for a fixed-length waiting-queue comparison | 无 | 2026-11-27 |
+| [#53431](https://github.com/sgl-project/sglang/issues/53431) | [Bug][Perf] Decode batches above the largest captured CUDA graph run eagerly and the server stays in a slow state | 无 | 2026-12-17 |
+| [#53343](https://github.com/sgl-project/sglang/issues/53343) | [Question] debug_utils/dumper: how to group dumps per step when a draft model has no root forward() | 无 | 2026-12-01 |
+| [#53309](https://github.com/sgl-project/sglang/issues/53309) | [Bug] TP startup hangs when same-host Pods share /dev/shm | 无 | 2026-11-26 |
+| [#53277](https://github.com/sgl-project/sglang/issues/53277) | [CI] test_inkling2.py fails on main: 4-gpu-gb300 runner g++ rejects -march=armv9-a | 无 | 2026-11-26 |
+| [#53240](https://github.com/sgl-project/sglang/issues/53240) | [Feature] Hy4-flash sparse MLA on NVIDIA Ada (SM89 / L40) | 无 | 2026-11-26 |
+| [#53215](https://github.com/sgl-project/sglang/issues/53215) | [Bug] sgl-kernel 0.3.21: FA3 import fails with nvidia-cutlass-dsl>=4.8 because the FA4 guard only catches ImportError | 无 | 2026-11-26 |
+| [#53203](https://github.com/sgl-project/sglang/issues/53203) | [Roadmap] SGLang Diffusion Physical AI and Robotics Serving, Simulation, and Post-Training | 无 | 2026-12-24 |
+| [#53151](https://github.com/sgl-project/sglang/issues/53151) | [Feature] Ahead-of-Time (AOT) Pinned Prefix Caching via KV-Cartridges in RadixAttention | 无 | 2026-12-15 |
+| [#53123](https://github.com/sgl-project/sglang/issues/53123) | [DSV4.1][SM90] Prefill indexer per-request torch loop dominates the scheduler thread; SGLANG_OPT_DSV41_SM90_DEEPGEMM_PREFILL=1 gives 50 → 65 QPS on H200 — why is it off by default? | 无 | 2026-11-25 |
+| [#53122](https://github.com/sgl-project/sglang/issues/53122) | [Question] Public kernel and benchmark for Strata Figure 5 (H200 GPU-assisted KV I/O) | 无 | 2026-11-25 |
+| [#53092](https://github.com/sgl-project/sglang/issues/53092) | [Bug] DeepSeek-V4.1 Flash with DSpark hits a CUDA gather assertion on H100 | 无 | 2026-11-25 |
+| [#53079](https://github.com/sgl-project/sglang/issues/53079) | [Feature] rust/grpc: External DP-rank routing and disaggregation metadata parity on sglang.api.v1 | 无 | 2026-11-25 |
+| [#53062](https://github.com/sgl-project/sglang/issues/53062) | [Refactor] WIP features in PR50205 | 无 | 2026-11-27 |
+| [#53000](https://github.com/sgl-project/sglang/issues/53000) | [Tracking] Remove the DSv4.1 runtime switches from main | 无 | 2026-11-29 |
+| [#52995](https://github.com/sgl-project/sglang/issues/52995) | [Bug] Out-of-vocab or negative token ids in custom_logit_processor / token_ids_logprobs crash the engine or silently mis-ban tokens | 无 | 2026-11-28 |
+| [#52982](https://github.com/sgl-project/sglang/issues/52982) | [RFC] Upstream reusable SGLang changes from slime's rollout patches | 无 | 2026-12-29 |
+| [#52762](https://github.com/sgl-project/sglang/issues/52762) | [Feature] diffusion: Q4 roadmap proposal: fast MiniMax-H3 image ↔ video switching on consumer GPUs | 无 | 2026-11-24 |
+| [#52761](https://github.com/sgl-project/sglang/issues/52761) | [Bug] [Diffusion] MiniMax-H3-Image does not start on a 24 GB GPU + 32 GB host (plain command and derived 4090 recipe) | 无 | 2026-11-24 |
+| [#52736](https://github.com/sgl-project/sglang/issues/52736) | [Feature] Align deterministic Triton decode and single-chain EAGLE3 verification for reproducible greedy output | 无 | 2026-12-02 |
+| [#52732](https://github.com/sgl-project/sglang/issues/52732) | DeepSeek-V4.1 CP8 + Mooncake: eliminate external KV storage amplification with per-pool sharing and SWA replay | 无 | 2026-12-29 |
+| [#52694](https://github.com/sgl-project/sglang/issues/52694) | [Feature] HiCache: make L3 an overflow (victim) tier of L2 instead of a mirror | 无 | 2026-11-24 |
+| [#52664](https://github.com/sgl-project/sglang/issues/52664) | [Bug] cache_aware prefix tree ignores cache_salt | 无 | 2026-11-23 |
+| [#52659](https://github.com/sgl-project/sglang/issues/52659) | [Feature] ModelOpt NVFP4 checkpoints: opt-in load-time block-FP8 for BF16 dense layers | 无 | 2026-11-23 |
+| [#52619](https://github.com/sgl-project/sglang/issues/52619) | [Roadmap] Fully asynchronous pipeline-parallel prefill (AsyncPP) | 无 | 2026-12-26 |
+| [#52615](https://github.com/sgl-project/sglang/issues/52615) | [Tracking] [AMD] MiMo-V2.6 serving performance on AMD Instinct MI355X (gfx950) | 无 | 2026-12-29 |
+| [#52574](https://github.com/sgl-project/sglang/issues/52574) | [NPU] [Roadmap] DeepSeek-V4.1 Ascend Development & Optimization | 无 | 2026-12-28 |
+| [#52555](https://github.com/sgl-project/sglang/issues/52555) | [Feature] How to use DeepEP transfer Engram fragments likely DeepInfer? | 无 | 2026-11-23 |
+| [#52523](https://github.com/sgl-project/sglang/issues/52523) | [NPU] [Roadmap] Optimization of GLM-5.2 (DSA / sparse-MLA) inference on Ascend NPU | 无 | 2026-12-29 |
+| [#52506](https://github.com/sgl-project/sglang/issues/52506) | DSPARK draft MoE crashes on SM120: HybridFp8NvFp4Config unconditionally uses TRT-LLM-gen (sm100-only cubins) for MTP layers | 无 | 2026-11-23 |
+| [#52458](https://github.com/sgl-project/sglang/issues/52458) | [Tracking] [XPU] GGUF quantization support on Intel GPU | 无 | 2026-12-30 |
+| [#52389](https://github.com/sgl-project/sglang/issues/52389) | [Feature] FP8 prefill attention on SM120 via FlashInfer cute-dsl-prims (2-2.35× vs FA2 with FP8 KV) | 无 | 2026-11-29 |
+| [#52215](https://github.com/sgl-project/sglang/issues/52215) | [Bug][CP] DeepSeek-V4.1-Flash pre_from_prev + CP8: vision MoE router input_ids shape mismatch in moe_fused_gate (a2a=none) | 无 | 2026-12-24 |
+| [#52031](https://github.com/sgl-project/sglang/issues/52031) | [Bug] update_weights_from_disk: the rollback after a failed load reloads the new checkpoint, not the original | 无 | 2026-11-21 |
+| [#51896](https://github.com/sgl-project/sglang/issues/51896) | [Feature] Inkling 2 on SM12x (GB10 / DGX Spark): three SM100/multicast gates keep it off; the GPU has the kernels it would need | 无 | 2026-11-22 |
+| [#51853](https://github.com/sgl-project/sglang/issues/51853) | [Perf] DSv4.1 on Hopper: stabilize mixed-prefill TTFT and small-batch decode latency | 无 | 2026-11-21 |
+| [#51846](https://github.com/sgl-project/sglang/issues/51846) | [Feature] Rust bench: allow a constant-interval (and tunable-burstiness) arrival process | 无 | 2026-11-20 |
+| [#51837](https://github.com/sgl-project/sglang/issues/51837) | SGLang: multimodal requests accept unvalidated local file paths, enabling server-side arbitrary file reads | 无 | 2026-11-20 |
+| [#51835](https://github.com/sgl-project/sglang/issues/51835) | SGLang: max_new_tokens and n have no server-side upper bounds, so one request can monopolize the scheduler | 无 | 2026-11-23 |
+| [#51834](https://github.com/sgl-project/sglang/issues/51834) | SGLang: stop_regex is evaluated on the scheduler thread, so a crafted regex blocks all decoding for minutes | 无 | 2026-12-04 |
+| [#51832](https://github.com/sgl-project/sglang/issues/51832) | SGLang: /configure_logging dump folder is not validated, enabling arbitrary-path file writes | 无 | 2026-11-23 |
+| [#51740](https://github.com/sgl-project/sglang/issues/51740) | [Benchmark] Qwen3.8-27B-FP8 at 256K on one RTX 4090 48GB: 18-batch code review — SGLang 0.5.23 vs FastLLM 1.9.2 / vLLM 0.34.0 / llama.cpp b12498 | 无 | 2026-11-20 |
+| [#51733](https://github.com/sgl-project/sglang/issues/51733) | [RFC] HiCache: Size and stage for unified memory (GB10 / DGX Spark) | 无 | 2026-11-20 |
+| [#51726](https://github.com/sgl-project/sglang/issues/51726) | [Feature] diffusion/pi05: real-time chunking (RTC) | 无 | 2026-12-02 |
+| [#51699](https://github.com/sgl-project/sglang/issues/51699) | [Bug] Sleep mode does not restore plain tensor attributes: only parameters and buffers survive release/resume | 无 | 2026-11-20 |
+| [#51677](https://github.com/sgl-project/sglang/issues/51677) | [Feature] Return per-token predictions from /v1/classify | 无 | 2026-11-20 |
+| [#51630](https://github.com/sgl-project/sglang/issues/51630) | [Feature] Support model-specific input and output processing on existing serving routes | 无 | 2026-12-10 |
+| [#51608](https://github.com/sgl-project/sglang/issues/51608) | [Bug] HiCache L3 storage prefetch never completes under CP (attn_cp_size=8) with fast_file — storage_hit stays 0 while writes accumulate; requests admitted only after the full retry cap | 无 | 2026-12-04 |
+| [#51576](https://github.com/sgl-project/sglang/issues/51576) | [Roadmap] CUDA Graph Persistence with Foundry | 无 | 2026-12-18 |
+| [#51550](https://github.com/sgl-project/sglang/issues/51550) | [Tracking] GLM-5.3 (glm_moe_dsa) and GLM-5.3-Flash (glm5_next) performance optimization on SM120 | 无 | 2026-11-21 |
+| [#51548](https://github.com/sgl-project/sglang/issues/51548) | [Tracking] Kimi-K3 and Kimi-K3.1 performance optimization on consumer Blackwell (SM120) | 无 | 2026-11-21 |
+| [#51531](https://github.com/sgl-project/sglang/issues/51531) | [Bug] `--mamba-ssm-dtype bfloat16` costs ~8 points on long-reasoning MATH-500 with Qwen3.5-9B (float16 does not); GSM8K-style checks miss it | 无 | 2026-11-21 |
+| [#51480](https://github.com/sgl-project/sglang/issues/51480) | [Bug] sgl-deep-gemm PyPI wheels are built with CUDA 13.0, which compiles out DeepGEMM's CUDA >= 13.4 paths (in-CTA-norm Mega mHC on Rubin) | 无 | 2026-11-19 |
+| [#51430](https://github.com/sgl-project/sglang/issues/51430) | [Bug] Chunked weight updates can lose cross-tensor loader state and commit partial updates | 无 | 2026-11-20 |
+| [#51385](https://github.com/sgl-project/sglang/issues/51385) | [Feature] RFC: batched O_DIRECT (io_uring) row reader for the file-backed Qwen4-Exp PLE table | 无 | 2026-12-07 |
+| [#51383](https://github.com/sgl-project/sglang/issues/51383) | [Feature] [RFC] diffusion: Cold start in about 20 s for diffusion models (MiniMax-H3 80 → 20 s; same PRs on Wan 2.1 and LTX-2.5) | diffusion, highest-priority | 2026-12-27 |
+| [#51359](https://github.com/sgl-project/sglang/issues/51359) | [Feature] [AMD] gfx1151: Run the Quark TokenPLE UINT4 checkpoint (amd/Qwen3.8-Flash-Next-Quark-TokenPLE-AWQ-UINT4) | 无 | 2026-11-18 |
+| [#51333](https://github.com/sgl-project/sglang/issues/51333) | [Tracking] Rust API stack #49748: weight-update safety, parity fixes, and shared API design | 无 | 2026-12-15 |
+| [#51316](https://github.com/sgl-project/sglang/issues/51316) | [Feature] api.v1: metadata-only media items on a P/D decode request | 无 | 2026-12-02 |
+| [#51278](https://github.com/sgl-project/sglang/issues/51278) | [Bug] [AMD] aiter MLA decode: DeepSeek-V2-Lite outputs degrade with fp8 KV cache when SGLANG_AITER_MLA_PERSIST=0 | 无 | 2026-12-28 |
+| [#51223](https://github.com/sgl-project/sglang/issues/51223) | [Bug] /v1/responses subtracts 2 from max_output_tokens and rejects max_output_tokens=1 | 无 | 2026-12-04 |
+| [#51218](https://github.com/sgl-project/sglang/issues/51218) | [Bug] Legacy HTTP P/D router truncates SSE when a tool argument contains data: [DONE] | 无 | 2026-12-28 |
+| [#51208](https://github.com/sgl-project/sglang/issues/51208) | [Perf][NVIDIA] GDN decode on SM120 stays on Triton by default and reaches only ~23% of the bandwidth roofline; flashinfer already ships cc=120 fused decode kernels | 无 | 2026-11-22 |
+| [#51188](https://github.com/sgl-project/sglang/issues/51188) | [Bug] [Diffusion] Host pin budget OOM-kills MiniMax-H3 on a 24 GB GPU + 32 GB host; server still reports ready and returns 503 | 无 | 2026-11-23 |
+| [#51175](https://github.com/sgl-project/sglang/issues/51175) | Speculative state reservation on hybrid-GDN targets scales with draft length; a block-16 draft does not fit on 72 GB | 无 | 2026-11-21 |
+| [#51119](https://github.com/sgl-project/sglang/issues/51119) | [Bug] [AMD] NIXL disaggregation test aborts on MI35x: LLVM option 'spirv-expand-step' registered more than once | amd | 2026-11-18 |
+| [#51105](https://github.com/sgl-project/sglang/issues/51105) | [Bug] `FusedPostNormResidualPreNorm.forward_triton` reads the scalar residual alpha as a per-channel vector when `use_stream_gate=False` | 无 | 2026-11-18 |
+| [#51102](https://github.com/sgl-project/sglang/issues/51102) | [Bug] `sigmoid_gate_topk_renorm`: routing weights are NaN when all selected sigmoid scores underflow | 无 | 2026-11-18 |
+| [#51045](https://github.com/sgl-project/sglang/issues/51045) | [Bug] HiCache file storage reuses KV across --dtype changes (fp16 KV served to bf16) | 无 | 2026-12-02 |
+| [#51018](https://github.com/sgl-project/sglang/issues/51018) | [RFC] [NPU] MoE expert offloading through Paged Experts | 无 | 2026-12-17 |
+| [#51009](https://github.com/sgl-project/sglang/issues/51009) | [Bug] Qwen3.8-Flash-Next QSA: a verify window crossing a 4-token group overwrites the pending index-key ring (MTP 1-3 affected) | 无 | 2026-11-29 |
+| [#51007](https://github.com/sgl-project/sglang/issues/51007) | [CI] NPU base CI was disabled | 无 | 2026-11-17 |
+| [#50943](https://github.com/sgl-project/sglang/issues/50943) | [Roadmap] Unified weight snapshot loading: weight cache, R-Fork and stores | 无 | 2026-12-21 |
+| [#50921](https://github.com/sgl-project/sglang/issues/50921) | [Feature] Prune unused final-layer FFN computation for next-token generation | 无 | 2026-11-17 |
+| [#50887](https://github.com/sgl-project/sglang/issues/50887) | [Bug] All JIT-compiled kernels fail at launch with 'CUDA error: invalid resource handle' on torch 2.14.1+cu130 (works on +cu126) — 0.5.23, sm_89 | 无 | 2026-11-26 |
+| [#50837](https://github.com/sgl-project/sglang/issues/50837) | [Feature] Request an AAC-free tml-renderers build from Thinking Machines Lab for Inkling | 无 | 2026-11-16 |
+| [#50795](https://github.com/sgl-project/sglang/issues/50795) | [NPU] [Roadmap] Ascend MoE 2026 Roadmap | npu | 2026-12-04 |
+| [#50754](https://github.com/sgl-project/sglang/issues/50754) | [NPU] [Roadmap] SGLang Diffusion Integration with MindIE-SD | 无 | 2026-12-23 |
+| [#50715](https://github.com/sgl-project/sglang/issues/50715) | [Bug] [NPU] RMSNorm ignores explicit cast_x_before_out_mul=True | 无 | 2026-11-25 |
+| [#50700](https://github.com/sgl-project/sglang/issues/50700) | [Roadmap] Hybrid State Cache Management for Agentic Workloads (FlashStates) | 无 | 2026-11-20 |
+| [#50672](https://github.com/sgl-project/sglang/issues/50672) | [NPU] GLM-5.2 W4A8 single-node 128K deployment and tuning report | 无 | 2026-11-16 |
+| [#50577](https://github.com/sgl-project/sglang/issues/50577) | [Bug] DFlash auxiliary CUDA graphs retain per-batch-size buffers, causing excessive GPU memory growth | 无 | 2026-11-16 |
+| [#50566](https://github.com/sgl-project/sglang/issues/50566) | [Bug][Humming backend] Tree K-partial reduction reports divergent barriers under synccheck | 无 | 2026-11-15 |
+| [#50553](https://github.com/sgl-project/sglang/issues/50553) | [Bug] HiCache write_back: TP ranks diverge on reclaim victims with MiniMax-M3.1-Flash TP4 on MI355X | 无 | 2026-12-02 |
+| [#50547](https://github.com/sgl-project/sglang/issues/50547) | [RFC] pd: Let decode compute the prompt tail and sample the first token, for any model | 无 | 2026-11-16 |
+| [#50521](https://github.com/sgl-project/sglang/issues/50521) | [Bug][Humming] FP16 Stream-K GEMM produces NaNs for an exact-zero result | 无 | 2026-11-17 |
+| [#50501](https://github.com/sgl-project/sglang/issues/50501) | [Feature] [Rust server] Encode only what a multi-turn chat prompt appends to an earlier prompt | 无 | 2026-11-14 |
+| [#50499](https://github.com/sgl-project/sglang/issues/50499) | dspark_accept SoftmaxTemp.execute (flashinfer branch) returns NaN rows on GB10 in 6/17 cold starts — cross-ref flashinfer#9486 | 无 | 2026-12-21 |
+| [#50488](https://github.com/sgl-project/sglang/issues/50488) | [NPU][Qwen3.8-27B] Docs: Add A2 (910B3) deployment guidance, 128K prefix-cache best practice, and fix testing instructions | 无 | 2026-11-14 |
+| [#50479](https://github.com/sgl-project/sglang/issues/50479) | [Feature][MeetUp][NPU][Docs][Qwen3.8-27B] Add long-context memory tuning guidance for Qwen3.8-27B on Ascend 910B | 无 | 2026-11-14 |
+| [#50478](https://github.com/sgl-project/sglang/issues/50478) | [MeetUp][Docs][NPU] Qwen3.8-27B BF16 and W8A8 Test Results on Ascend 910B | 无 | 2026-11-14 |
+| [#50461](https://github.com/sgl-project/sglang/issues/50461) | [MeetUp][Docs][NPU] Qwen3.8-27B MeetUp Test Results for BF16&W8A8 on Ascend 910B | 无 | 2026-11-14 |
+| [#50457](https://github.com/sgl-project/sglang/issues/50457) | [MeetUp][NPU][Qwen3.8-27B] A2 32GB: tutorial config cannot serve 128K; mamba slot rule silently kills the server | 无 | 2026-11-28 |
+| [#50450](https://github.com/sgl-project/sglang/issues/50450) | [MeetUp][NPU][Docs] Qwen3.8-27B on Ascend A2: consolidated deployment and evaluation findings | 无 | 2026-11-14 |
+| [#50447](https://github.com/sgl-project/sglang/issues/50447) | [Docs] [NPU][MeetUp] Document SGLANG_SCHEDULER_DECREASE_PREFILL_IDLE / SGLANG_PREFILL_DELAYER_MAX_DELAY_PASSES (30% TPOT reduction on 128K prefix-cache workload) | 无 | 2026-11-24 |
+| [#50444](https://github.com/sgl-project/sglang/issues/50444) | [Bug] [NPU][MeetUp][Qwen3.8-27B] Server crashes on 128K prefill with --chunked-prefill-size -1 on A2 (32GB); no root cause in log | 无 | 2026-11-19 |
+| [#50443](https://github.com/sgl-project/sglang/issues/50443) | [Bug] [NPU][MeetUp][Qwen3.8-27B] Output silently truncated to 1 token when KV pool is smaller than input length (hybrid model, 128K on A2 32GB) | 无 | 2026-11-21 |
+| [#50421](https://github.com/sgl-project/sglang/issues/50421) | [Feature]  [MeetUp][NPU] Qwen3.8-27B（virtual machine）Meetup Task | 无 | 2026-11-14 |
+| [#50405](https://github.com/sgl-project/sglang/issues/50405) | [Feature] Receive requests during model forward to overlap DFS KV prefetch | 无 | 2026-11-16 |
+| [#50395](https://github.com/sgl-project/sglang/issues/50395) | [Bug] NGRAM speculative decoding is not deterministic with --enable-deterministic-inference | 无 | 2027-01-01 |
+| [#50336](https://github.com/sgl-project/sglang/issues/50336) | [RFC] Optimizing Large-Scale MoE Inference with Multi-GPU Partial Expert Offload | 无 | 2026-12-14 |
+| [#50241](https://github.com/sgl-project/sglang/issues/50241) | [Tracking] Deterministic inference on AMD Instinct MI350X / MI355X (gfx950) | 无 | 2026-12-22 |
+| [#50149](https://github.com/sgl-project/sglang/issues/50149) | [Bug] dLLM with CUDA graphs: the first forward after an idle /flush_cache hits an illegal memory access and the server exits | 无 | 2026-11-12 |
+| [#50132](https://github.com/sgl-project/sglang/issues/50132) | [Bug] router: non-idempotent POSTs are replayed after connection close even when the worker may have consumed them | 无 | 2026-11-12 |
+| [#50103](https://github.com/sgl-project/sglang/issues/50103) | [Bug] Qwen3-VL on Hopper: the default prefill_decode_interval=22 lowers request throughput on long-prompt and text traffic (interval 0 is 9.5–36% faster) | 无 | 2026-11-27 |
+| [#50083](https://github.com/sgl-project/sglang/issues/50083) | [Tracking] Deterministic inference for GLM-5.3 on AMD MI350X / MI355X | 无 | 2026-12-22 |
+| [#50057](https://github.com/sgl-project/sglang/issues/50057) | tuning_block_wise_kernel.py cannot tune the [32, 32] block recipe (empty search space) and times candidates with the weight resident in L2 | 无 | 2026-11-19 |
+| [#50045](https://github.com/sgl-project/sglang/issues/50045) | SGLang 1.0 Release Tracker | roadmap | 2026-12-09 |
+| [#50030](https://github.com/sgl-project/sglang/issues/50030) | [Bug] --enable-hisparse fails at start-up for GLM-5.3-Flash: 'HybridLinearKVPool' object has no attribute 'register_mapping' | 无 | 2026-11-12 |
+| [#50015](https://github.com/sgl-project/sglang/issues/50015) | [Bug] Multi-GB cudaHostRegister fails intermittently on fragmented hosts: GUP FOLL_LONGTERM order-10 exhaustion (root cause + measurements) | 无 | 2026-11-20 |
+| [#50010](https://github.com/sgl-project/sglang/issues/50010) | [Feature] Share CUDA graph eager preparation across capture shapes | 无 | 2026-11-12 |
+| [#49985](https://github.com/sgl-project/sglang/issues/49985) | [Feature] Steering vector support: applying activation vectors, not just reading them | 无 | 2026-11-12 |
+| [#49968](https://github.com/sgl-project/sglang/issues/49968) | [Roadmap] Q4 2026 MultiHardware Roadmap | 无 | 2026-12-15 |
+| [#49953](https://github.com/sgl-project/sglang/issues/49953) | [Feature] Support jina-ocr-v1 with FastMTP speculative decoding | 无 | 2026-11-12 |
+| [#49944](https://github.com/sgl-project/sglang/issues/49944) | [Tracking] Unified Memory Roadmap | 无 | 2026-12-31 |
+| [#49916](https://github.com/sgl-project/sglang/issues/49916) | [Feature] Extend SGLang Simulator for Dynamo-compatible PD and low-memory hardware simulation | 无 | 2026-11-11 |
+| [#49901](https://github.com/sgl-project/sglang/issues/49901) | [Bug] Cross-Tenant MCP Session Reuse via Incomplete Connection Pool Keys | 无 | 2026-12-04 |
+| [#49900](https://github.com/sgl-project/sglang/issues/49900) | [Bug][Performance][DeepSeek-V4.1] Decode step with one running request is ~12 ms slower than with two: _w8a8_block_fp8_matmul is ~1.7x slower per call in the bs-1 CUDA graph | 无 | 2026-11-13 |
+| [#49799](https://github.com/sgl-project/sglang/issues/49799) | [Feature] [Intel] weight-cache: Support the weight cache daemon on Intel XPU | 无 | 2026-11-11 |
+| [#49676](https://github.com/sgl-project/sglang/issues/49676) | [Feature] Share GPU memory between the KV pool and the mamba/linear-attention state pool instead of a static split | 无 | 2026-11-11 |
+| [#49569](https://github.com/sgl-project/sglang/issues/49569) | [Feature] Optimize Qwen3-VL reranking with concurrent, exact-label, prefill-only scoring | 无 | 2026-11-15 |
+| [#49541](https://github.com/sgl-project/sglang/issues/49541) | [Bug] FA3 SM90 FP8 two-level accumulation rebuild is ~2.6x slower for paged head_dim=256 | 无 | 2026-12-14 |
+| [#49536](https://github.com/sgl-project/sglang/issues/49536) | [RFC] Kimi K3 decode: FlashInfer reuse and integration scope | 无 | 2026-11-12 |
+| [#49494](https://github.com/sgl-project/sglang/issues/49494) | [Bug] scheduler_0 crashes with exit code -3 (SIGQUIT) during normal decode operation — no Python exception logged, likely C++ layer crash | 无 | 2026-11-12 |
+| [#49449](https://github.com/sgl-project/sglang/issues/49449) | [EFA Product Quality Control]: Nightly multi-node E2E functionality, accuracy & performance testing for EFA NIXL and EFA Mooncake Store, EFA DeepEP | 无 | 2026-12-24 |
+| [#49441](https://github.com/sgl-project/sglang/issues/49441) | [ROCm Product Quality Control]: Weekly Kimi Vendor Verifier (KVV) accuracy regression testing on AMD | 无 | 2026-11-10 |
+| [#49366](https://github.com/sgl-project/sglang/issues/49366) | [Bug] compressed-tensors: block-FP8 checkpoints that list modules as targets fail to load (`weight_block_size` is None) | 无 | 2026-11-09 |
+| [#49336](https://github.com/sgl-project/sglang/issues/49336) | [Perf] SM90 decode regression v0.5.22 → v0.5.23: +33~45% per-step at concurrency 12 (8K–64K), and `use_deep_select_decode` costs acceptance on Hopper | 无 | 2026-11-17 |
+| [#49327](https://github.com/sgl-project/sglang/issues/49327) | [ROCm][AMD] DeepSeek-V4.1-Flash gfx950 / MI355X Performance Optimization (SGLang) | 无 | 2026-12-29 |
+| [#49324](https://github.com/sgl-project/sglang/issues/49324) | [ROCm][AMD] Qwen3.8-27B gfx950 / MI355X Performance Optimization (SGLang) | 无 | 2026-12-29 |
+| [#49314](https://github.com/sgl-project/sglang/issues/49314) | [Feature] Support single-worker Replay simulation on Apple Silicon macOS | 无 | 2026-11-09 |
+| [#49295](https://github.com/sgl-project/sglang/issues/49295) | [Bug] Breakable prefill CUDA graphs return wrong, non-repeatable prompt logprobs for short prompts on Qwen3.8-2.4T-A95B-NVFP4 (B300) | 无 | 2026-11-09 |
+| [#49274](https://github.com/sgl-project/sglang/issues/49274) | Silent deterministic output corruption: first token id 0 ("!") then [PAD] (id 163839) loop, spec accept-length pinned at 1.00, zero errors — Kimi-K3.1-Pro (hybrid mamba + DFlash2 draft) on AMD MI300X/AITER, fp8 KV, v0.5.23.dev20261104 (e67b2062e2) | 无 | 2026-11-19 |
+| [#49257](https://github.com/sgl-project/sglang/issues/49257) | [Feature][RFC] STANDALONE PD: homogeneous TP=2 handoff and rank-consistent seed rejection | 无 | 2026-11-09 |
+| [#49256](https://github.com/sgl-project/sglang/issues/49256) | [Bug] NIXL decode listener exits on malformed STAGING_REQ | 无 | 2026-11-09 |
+| [#49230](https://github.com/sgl-project/sglang/issues/49230) | [Bug] Quark utility import writes optional AITER cache before quantization | 无 | 2026-11-09 |
+| [#49209](https://github.com/sgl-project/sglang/issues/49209) | [Bug] sm_120 (RTX 50-series consumer Blackwell) cannot run any model out-of-the-box with CUDA 13 wheel install | 无 | 2026-12-31 |
+| [#49206](https://github.com/sgl-project/sglang/issues/49206) | [Bug] SGLANG_ENABLE_NV_MEGA_RUNTIME_OPTIMIZATION: post-verify CUDA graph capture crashes on first sampled request (torch.compile JIT inside capture via flashinfer top_k) | 无 | 2026-11-08 |
+| [#49190](https://github.com/sgl-project/sglang/issues/49190) | [Rust server] Tokenization runs on a single thread by default and becomes the tail-latency bottleneck for long prompts | 无 | 2026-11-08 |
+| [#49133](https://github.com/sgl-project/sglang/issues/49133) | [Bug] Breakable prefill CUDA graph: short prefills padded to a capture bucket give different logprobs than eager (Qwen3.8-27B-NVFP4, hybrid GDN, v0.5.23) | 无 | 2026-11-09 |
+| [#49123](https://github.com/sgl-project/sglang/issues/49123) | [Feature] moe: FlashInfer cuTile NVFP4 MoE as the default runner on SM12x | 无 | 2026-11-19 |
+| [#49108](https://github.com/sgl-project/sglang/issues/49108) | [Bug] Rust extension loader: cargo --version probe can deadlock in launcher spawn context (defensive timeout suggestion) | 无 | 2026-11-23 |
+| [#49055](https://github.com/sgl-project/sglang/issues/49055) | [Performance][Non-blocking] Rust server stack #48815 follow-ups | performance | 2026-12-09 |
+| [#48964](https://github.com/sgl-project/sglang/issues/48964) | [Bug] GLM-5.3-Flash: engine state corrupted after a 1M-token request on v0.5.23 (MTP accept rate 0.00, all subsequent requests degenerate); v0.5.22 clean | 无 | 2026-11-11 |
+| [#48963](https://github.com/sgl-project/sglang/issues/48963) | [Feature] Share a prompt's KV among requests admitted in the same prefill batch | 无 | 2026-12-20 |
+| [#48944](https://github.com/sgl-project/sglang/issues/48944) | [CI] cuda: uv pip install -e times out waiting for the shared uv editable-build lock | 无 | 2026-11-28 |
+| [#48922](https://github.com/sgl-project/sglang/issues/48922) | [Bug] SM120 DeepSeek-V4.1: low-ratio indexer decode dies with schedule_meta=None (fp8_fp4_paged_mqa_logits arg #6) in dev-dsv41 | 无 | 2026-11-06 |
+| [#48822](https://github.com/sgl-project/sglang/issues/48822) | [RFC] Add NPU RLHF Lifecycle Tests | 无 | 2026-12-18 |
+| [#48766](https://github.com/sgl-project/sglang/issues/48766) | [RFC] Support SID-based generative retrieval with constrained decoding and optimized beam search | 无 | 2026-12-09 |
+| [#48720](https://github.com/sgl-project/sglang/issues/48720) | Kimi-K3.1 Issue Tracker | 无 | 2026-11-05 |
+| [#48705](https://github.com/sgl-project/sglang/issues/48705) | [Tracking] Multimodal parity between the Rust and Python frontends | 无 | 2026-11-18 |
+| [#48703](https://github.com/sgl-project/sglang/issues/48703) | [Doc] sglang-diffusion guide subclasses ImageSamplingParams, which does not exist (the base class is SamplingParams) | 无 | 2026-11-10 |
+| [#48626](https://github.com/sgl-project/sglang/issues/48626) | [Tracking] Predictable long-context agent serving: APIs, cache usage, and resource lifetime | 无 | 2026-11-10 |
+| [#48623](https://github.com/sgl-project/sglang/issues/48623) | [Perf] radix cache: each eviction rebuilds a heap over all evictable leaves | 无 | 2026-11-06 |
+| [#48618](https://github.com/sgl-project/sglang/issues/48618) | [Bug] | 无 | 2026-11-05 |
+| [#48582](https://github.com/sgl-project/sglang/issues/48582) | [RFC] Integrate MindIE-SD as an Acceleration Library for SGLang Diffusion | 无 | 2026-11-19 |
+| [#48519](https://github.com/sgl-project/sglang/issues/48519) | [RFC] scheduler: UniBoost, a starvation-bounded schedule policy (#48076-#48079) | 无 | 2026-11-11 |
+| [#48502](https://github.com/sgl-project/sglang/issues/48502) | [Bug] DeepSeek-V4.1-Flash: every inference request crashes with IndexError at logits_processor.py:692 on sglang 26396bf566 (empty hidden_states from V4.1 forward) | 无 | 2026-11-10 |
+| [#48476](https://github.com/sgl-project/sglang/issues/48476) | Support data-parallel attention/replicas inside one existing torch distributed world (in-process scheduler) | 无 | 2026-11-04 |
+| [#48475](https://github.com/sgl-project/sglang/issues/48475) | Feature request: extension points for externally defined models (registration of runtime classes, attention lookup, attention kernels, sampler logprobs) | 无 | 2026-11-09 |
+| [#48474](https://github.com/sgl-project/sglang/issues/48474) | Decouple per-request sampling seeds from `enable_deterministic_inference`'s kernel overrides; allow ignoring the generation config's EOS ids | 无 | 2026-11-21 |
+| [#48472](https://github.com/sgl-project/sglang/issues/48472) | Feature request: public single-iteration step API for an in-process `Scheduler` | 无 | 2026-12-22 |
+| [#48465](https://github.com/sgl-project/sglang/issues/48465) | [Feature] Metric for time to first answer token (after reasoning) | 无 | 2026-11-04 |
+| [#48463](https://github.com/sgl-project/sglang/issues/48463) | Feature request: overlap scheduling for externally registered linear-attention models using the mamba radix cache | 无 | 2026-11-13 |
+| [#48411](https://github.com/sgl-project/sglang/issues/48411) | [CI] Xeon: SPR socket0 server tests OOM-killed during KV allocation on sglang-spr08/18/19 | 无 | 2026-11-09 |
+| [#48356](https://github.com/sgl-project/sglang/issues/48356) | [Bug] disaggregation: Qwen EAGLE PD decode can produce corrupted output after retraction | 无 | 2026-11-04 |
+| [#48348](https://github.com/sgl-project/sglang/issues/48348) | [Feature] [NPU] kimi-k3.1: Add model support and route DSA attention path on Ascend | 无 | 2026-11-04 |
+| [#48336](https://github.com/sgl-project/sglang/issues/48336) | [Bug] GLM-5.3-Flash + glm47 tool grammar: enable_thinking=false bans </think>, so generation always runs to max_tokens | 无 | 2026-11-04 |
+| [#48311](https://github.com/sgl-project/sglang/issues/48311) | [CI] diffusion: perf checks depend on which runner a job lands on, and in-job retries can't fix a slow host | 无 | 2026-11-19 |
+| [#48300](https://github.com/sgl-project/sglang/issues/48300) | [Feature][RFC] Preserve measured cache-write usage across PD handoff | 无 | 2026-12-14 |
+| [#48225](https://github.com/sgl-project/sglang/issues/48225) | Add pinned model-file checksum verification to SGLang Diffusion loading | 无 | 2026-11-04 |
+| [#48215](https://github.com/sgl-project/sglang/issues/48215) | [Feature] diffusion: TP=2 support for GGUF with dynamic LoRA | 无 | 2026-11-03 |
+| [#48206](https://github.com/sgl-project/sglang/issues/48206) | [CI] PD: Mooncake 'Memory region not registered by any active device(s)' fails a whole class on the 8-gpu-h20 runners | 无 | 2026-11-05 |
+| [#48196](https://github.com/sgl-project/sglang/issues/48196) | [CI] diffusion: Wan VAE decode time spikes on the 1-gpu-5090 sm* runners | 无 | 2026-11-04 |
+| [#48145](https://github.com/sgl-project/sglang/issues/48145) | [Bug] Mooncake HiCache backup fails for Qwen3.8-Flash-Next-FP8 | 无 | 2026-12-11 |
+| [#48108](https://github.com/sgl-project/sglang/issues/48108) | [Bug] ModelOpt NVFP4 MoE crashes at warmup with AttributeError 'g1_scale_c' under the default --moe-runner-backend auto on Blackwell | 无 | 2026-11-30 |
+| [#48080](https://github.com/sgl-project/sglang/issues/48080) | [Feature]  Model registry: eager import of all model modules hides failures (one bad dependency → 0 models registered) and adds ~2 s startup | 无 | 2026-11-06 |
+| [#47834](https://github.com/sgl-project/sglang/issues/47834) | [NPU] Investigate fused masked attention for pi0.5 VLA inference | 无 | 2026-12-30 |
+| [#47801](https://github.com/sgl-project/sglang/issues/47801) | [Bug] [AMD] diffusion: Qwen-Image 2.1 VAE decode is not deterministic at 1024x1024 on ROCm (math SDPA in the ROCm 7.2.1 PyTorch build, see ROCm/pytorch#3931) | 无 | 2026-11-23 |
+| [#47797](https://github.com/sgl-project/sglang/issues/47797) | [RFC] Define per-request speculative decoding opt-out execution semantics | 无 | 2026-11-11 |
+| [#47783](https://github.com/sgl-project/sglang/issues/47783) | <!-- ccr-overview-v2 --> | 无 | 2026-11-02 |
+| [#47763](https://github.com/sgl-project/sglang/issues/47763) | [RFC] Agent harness x SGLang: compatibility, session-aware KV, and execution efficiency | 无 | 2026-12-27 |
+| [#47734](https://github.com/sgl-project/sglang/issues/47734) | [Perf] sglang-kernel FA3 picks MmaPV_is_RS=false for hdim 128 non-causal on H200 (1.5-3% slower than flash-attn's hopper build) | 无 | 2026-11-08 |
+| [#47657](https://github.com/sgl-project/sglang/issues/47657) | [Feature] Per-node HTTP frontend for data-parallel groups spanning nodes, addressed by global `X-Data-Parallel-Rank` | 无 | 2026-12-08 |
+| [#47562](https://github.com/sgl-project/sglang/issues/47562) | [AITER-Upgrade] PR readiness gfx1250 (MI45x) | 无 | 2026-12-24 |
+| [#47509](https://github.com/sgl-project/sglang/issues/47509) | [Bug] rust-server: gather_server_endpoints can advertise a loopback or unroutable address to other nodes, and only warns | 无 | 2026-11-07 |
+| [#47481](https://github.com/sgl-project/sglang/issues/47481) | [Performance] Reproducible cache hit-rate dip during L2/L3 capacity pressure with HiCache + Mooncake | 无 | 2026-11-16 |
+| [#47409](https://github.com/sgl-project/sglang/issues/47409) | [Bug] Attention-DP ranks are indistinguishable to routers and dashboards: `KvMetrics.data_parallel_rank` is always 0 and Prometheus series omit `dp_rank` | 无 | 2026-11-25 |
+| [#47170](https://github.com/sgl-project/sglang/issues/47170) | [RFC] Model Independent Parallelism Layer Boundaries and Weight Loading | 无 | 2026-12-21 |
+| [#47125](https://github.com/sgl-project/sglang/issues/47125) | [Bug] tokenizer post-load fixes ignore `--revision` (`revision` passed, `tokenizer_revision` read) | 无 | 2026-12-04 |
+| [#47021](https://github.com/sgl-project/sglang/issues/47021) | [RFC]: Quota and global-eviction contract for HiCache L3 when the backend is a shared filesystem | 无 | 2026-12-28 |
+| [#46900](https://github.com/sgl-project/sglang/issues/46900) | [Feature] [AMD] RDNA3/RDNA4 (gfx1100/gfx1201) on main: CI and upstreaming plan | 无 | 2026-12-20 |
+| [#46678](https://github.com/sgl-project/sglang/issues/46678) | [RFC] Activation monitors in SGLang | 无 | 2026-11-04 |
+| [#46579](https://github.com/sgl-project/sglang/issues/46579) | [Roadmap] Humming integration maintenance | 无 | 2026-11-11 |
+| [#46520](https://github.com/sgl-project/sglang/issues/46520) | [RFC] [XPU] paged-experts: Intel XPU support with Lookahead Expert Scheduling (LES) and an SSD tier for iGPU, single-GPU MoE offload | 无 | 2026-12-25 |
+| [#46487](https://github.com/sgl-project/sglang/issues/46487) | [RoadMap] [NPU] NPU Backend Refactor Roadmap | npu, roadmap | 2026-11-17 |
+| [#46462](https://github.com/sgl-project/sglang/issues/46462) | AMD Development Roadmap (2026 Q4) | 无 | 2026-12-19 |
+| [#46455](https://github.com/sgl-project/sglang/issues/46455) | [PD][RFC] Transport interface and peer lifecycle | 无 | 2026-12-24 |
+| [#46447](https://github.com/sgl-project/sglang/issues/46447) | [Bug] Kimi-K3 AR fusion: prefill rows exceed symmetric-buffer capacity on 2-node NVIDIA GPU (TP8/attn-DP2/DCP4) | 无 | 2026-12-17 |
+| [#46259](https://github.com/sgl-project/sglang/issues/46259) | [Bug] FlashInfer prefill is not split-invariant: radix-cache hit or chunked prefill flips greedy output on a Qwen3.5 hybrid GDN model | 无 | 2026-12-20 |
+| [#45849](https://github.com/sgl-project/sglang/issues/45849) | [CI] [AMD] disaggregation: test_disaggregation_pp.py fails with Mooncake v0.3.14 (aux data sends over same-node RDMA) | 无 | 2026-11-05 |
+| [#45847](https://github.com/sgl-project/sglang/issues/45847) | [Failure Tracker] PR Test (AMD) | ci-failure-tracker | 2027-01-01 |
+| [#45841](https://github.com/sgl-project/sglang/issues/45841) | [Feature] Treat max_tokens as an upper bound when the prompt fits the context | 无 | 2026-11-19 |
+| [#45781](https://github.com/sgl-project/sglang/issues/45781) | [Bug] GLM-5.3 FP8 inference hangs after sustained workload with KV cache full (TP8, EAGLE, H200) | 无 | 2026-11-07 |
+| [#45615](https://github.com/sgl-project/sglang/issues/45615) | [Roadmap][Feature] Cambricon MLU Backend Support | 无 | 2027-01-01 |
+| [#45568](https://github.com/sgl-project/sglang/issues/45568) | [RFC] Attention-FFN disaggregation: design and integration plan | 无 | 2026-12-02 |
+| [#45373](https://github.com/sgl-project/sglang/issues/45373) | [Tracking] GLM-5.3-Flash performance optimization on Hopper (SM90) | 无 | 2026-12-18 |
+| [#45370](https://github.com/sgl-project/sglang/issues/45370) | [Roadmap] Beam Development & Optimization | 无 | 2026-11-25 |
+| [#45189](https://github.com/sgl-project/sglang/issues/45189) | [RFC] Session-Aware KV Cache Orchestration for SGLang Router and HiCache | 无 | 2026-12-20 |
+| [#45074](https://github.com/sgl-project/sglang/issues/45074) | [Feature] Offline batch runner for OpenAI batch files (follow-up to #7427) | 无 | 2026-11-03 |
+| [#44697](https://github.com/sgl-project/sglang/issues/44697) | [RFC] MoE routing simulator for prefill imbalance profiling: balanced reference and GPU-faithful replay | 无 | 2026-11-05 |
+| [#44678](https://github.com/sgl-project/sglang/issues/44678) | [Roadmap] Muse Spark Open Development & Optimization | 无 | 2026-11-04 |
+| [#44675](https://github.com/sgl-project/sglang/issues/44675) | [Roadmap] Intel CPU (Xeon) Backend Optimization (2026Q4) | intel, cpu, roadmap | 2026-12-01 |
+| [#44674](https://github.com/sgl-project/sglang/issues/44674) | [Roadmap] Intel GPU (XPU) Backend Optimization (2026Q4) | intel, xpu, roadmap | 2026-11-27 |
+| [#44374](https://github.com/sgl-project/sglang/issues/44374) | [Feature] [RFC] Opt-in `toktier` tokenizer backend: exact incremental and chunk-parallel tokenization on the CPU | 无 | 2026-11-16 |
+| [#44304](https://github.com/sgl-project/sglang/issues/44304) | [ROCm][AMD] Qwen3.8-Flash-Next gfx950 / MI355X Performance Optimization | 无 | 2026-11-06 |
+| [#44291](https://github.com/sgl-project/sglang/issues/44291) | [Bug] EP2 (tp=2 + ep=2) crashes with illegal memory access on Qwen3.8-Flash-Next-NVFP4 (RTX PRO 6000, sm_120) | 无 | 2026-12-11 |
+| [#44206](https://github.com/sgl-project/sglang/issues/44206) | [Tracking][Mori] PRs for Community Review | 无 | 2026-12-04 |
+| [#44187](https://github.com/sgl-project/sglang/issues/44187) | [Bug] Ordinary API key can trigger remote-instance weight export | 无 | 2026-12-04 |
+| [#44142](https://github.com/sgl-project/sglang/issues/44142) | [Feature] Carry the next-token embedding row in the distributed sampling exchange (no separate embedding collective) | 无 | 2026-12-03 |
+| [#43956](https://github.com/sgl-project/sglang/issues/43956) | [Bug] Qwen3.8-27B scores depend on batch shape and can change borderline decisions (FP8 and BF16) | 无 | 2026-11-18 |
+| [#43699](https://github.com/sgl-project/sglang/issues/43699) | [Roadmap] Prefill-Decode Disaggregation Roadmap (2026 Q4) | PD Disaggregation | 2026-12-29 |
+| [#43519](https://github.com/sgl-project/sglang/issues/43519) | [Roadmap][NPU][Multimodal] Model support and serving features (2026 Q4) | 无 | 2026-12-31 |
+| [#43486](https://github.com/sgl-project/sglang/issues/43486) | [Bug]  DSV4.1 Flash + DSPARK: CUDA caching allocator exhausts GPU memory under sustained max-batch decode (OOM crash every 15–25 min), KV pool only 29% used | 无 | 2026-12-04 |
+| [#43314](https://github.com/sgl-project/sglang/issues/43314) | MLLM Roadmap (2026 q4) | Multi-modal, vlm, roadmap | 2026-12-04 |
+| [#43313](https://github.com/sgl-project/sglang/issues/43313) | SGLang-Diffusion Roadmap (2026 Q4) | diffusion, roadmap | 2026-11-24 |
+| [#43098](https://github.com/sgl-project/sglang/issues/43098) | Agentic Cache Scheduling System Roadmap (Q4) | 无 | 2026-12-30 |
+| [#42915](https://github.com/sgl-project/sglang/issues/42915) | [RFC] Use reasoning effort as an output-length hint for DP routing and retraction | 无 | 2026-12-14 |
+| [#42752](https://github.com/sgl-project/sglang/issues/42752) | [CI] Flaky tests and CI infrastructure failures seen while babysitting PRs | 无 | 2026-12-31 |
+| [#42548](https://github.com/sgl-project/sglang/issues/42548) | [Bug] DeepSeek-V4 HiCache: SWA host pool is sized from the small SWA device pool, so idle prefixes miss the host tier long before the KV host pool fills | 无 | 2027-01-01 |
+| [#42510](https://github.com/sgl-project/sglang/issues/42510) | [Bug] EAGLE/MTP same-checkpoint draft keeps redundant embed_tokens/lm_head copies resident during KV pool sizing → under-sized pool, startup OOM | 无 | 2026-11-03 |
+| [#42508](https://github.com/sgl-project/sglang/issues/42508) | [Bug] Scheduler aborts with `double free or corruption` inside the idle-loop invariant check (`session_held_tokens` walk); server hangs permanently afterwards | 无 | 2026-12-14 |
+| [#42473](https://github.com/sgl-project/sglang/issues/42473) | Development Roadmap (2026 Q4) | 无 | 2026-12-21 |
+| [#42170](https://github.com/sgl-project/sglang/issues/42170) | [Roadmap] DeepSeek V4.1 Optimization | 无 | 2026-12-14 |
+| [#42110](https://github.com/sgl-project/sglang/issues/42110) | [Bug] [Responses API] Replayed Codex turn is split into three assistant blocks (phase check in _merge_consecutive_assistant_messages), so the model learns to end its turn before the tool call | 无 | 2026-11-15 |
+| [#42012](https://github.com/sgl-project/sglang/issues/42012) | [Bug] GLM-5.3-Flash on SM120: fa4 attention backend crashes at CUDA-graph capture (hybrid extend reshape) — triton is the only working backend | 无 | 2026-11-17 |
+| [#41939](https://github.com/sgl-project/sglang/issues/41939) | [Bug] GLM-5.3-Flash NVFP4 at TP4 loops in reasoning with no final answer on B200/B300 | 无 | 2026-11-22 |
+| [#41866](https://github.com/sgl-project/sglang/issues/41866) | [RFC][NPU] INT8 (C8) KV cache for DSA models (GLM-5.2) on Ascend A2/A3 (910B/910C) | 无 | 2026-11-17 |
+| [#41449](https://github.com/sgl-project/sglang/issues/41449) | [Bug] DSpark + TP: grammar-constrained request batched with any other request deadlocks all ranks (overlap and non-overlap), GPUs spin in a collective | 无 | 2026-11-07 |
+| [#40903](https://github.com/sgl-project/sglang/issues/40903) | [Bug] DeepSeek chunked-prefix prefill merges base-2 LSE into a natural-log merge_state_v2 (silent accuracy loss on every prefix-cache hit) | 无 | 2026-11-11 |
+| [#40835](https://github.com/sgl-project/sglang/issues/40835) | [Bug] LoRA adapters with use_rslora=True are served with the wrong scale | 无 | 2026-11-08 |
+| [#39991](https://github.com/sgl-project/sglang/issues/39991) | [RFC] Align KV cache events with vLLM's schema so shared consumers have a standard format | 无 | 2026-12-30 |
+| [#39942](https://github.com/sgl-project/sglang/issues/39942) | [Bug] FP8 KV cache scales are silently dropped when loading Qwen3-MoE / Qwen2 / Mixtral and every layer falls back to scale 1.0 | 无 | 2026-11-05 |
+| [#39740](https://github.com/sgl-project/sglang/issues/39740) | [RFC] Pluggable KV Compression for Disaggregated Serving | 无 | 2026-11-06 |
+| [#39700](https://github.com/sgl-project/sglang/issues/39700) | DSV4.1 PD Road Map | 无 | 2026-11-06 |
+| [#39634](https://github.com/sgl-project/sglang/issues/39634) | [Tracking] Pipeline parallelism x speculative decoding (EAGLE/MTP): converge prefill gate PRs, make the path model-agnostic, decide decode design | 无 | 2026-12-03 |
+| [#39597](https://github.com/sgl-project/sglang/issues/39597) | Greedy decoding is not reproducible across server restarts when FlashInfer autotune is enabled (DFLASH speculative decoding) | 无 | 2026-12-22 |
+| [#39499](https://github.com/sgl-project/sglang/issues/39499) | [Roadmap] SGLang dLLM Serving | 无 | 2026-12-31 |
+| [#39441](https://github.com/sgl-project/sglang/issues/39441) | [Bug] [ROCm] DeepSeek-V4.1 FP4 indexer still exhausts HBM under long-context AgentX after #37660 | 无 | 2026-11-03 |
+| [#39299](https://github.com/sgl-project/sglang/issues/39299) | MoE deferred finalize is unreachable for models that supply their own routing (FLASHINFER_TRTLLM_ROUTED excluded) | 无 | 2026-11-02 |
+| [#39092](https://github.com/sgl-project/sglang/issues/39092) | [Bug] SGLANG_GRAPH_BATCH_CAPTURE mislabels capture traces and crashes with IndexError when a bs bucket captures multiple graphs | 无 | 2026-11-03 |
+| [#38846](https://github.com/sgl-project/sglang/issues/38846) | [Feature] Expose the effective `max_running_requests` (after the mamba/linear-attention state-cache cap) in `/get_server_info` | 无 | 2026-11-06 |
+| [#38709](https://github.com/sgl-project/sglang/issues/38709) | [Bug][ROCm] --dcp-size > 1 crashes every rank on the first forward: forward_absorb_rocm_core unpacks 2 values from a 1-value return | 无 | 2026-11-03 |
+| [#38183](https://github.com/sgl-project/sglang/issues/38183) | [Bug] transformers pin (5.12.1) incompatible with main: import sglang fails on both sides of the version line | 无 | 2026-11-10 |
+| [#38075](https://github.com/sgl-project/sglang/issues/38075) | [Feature] Enhancing api.v1 gRPC control plane and operability | 无 | 2026-12-30 |
+| [#37524](https://github.com/sgl-project/sglang/issues/37524) | GLM-5.3-Flash bug tracking | bug, GLM | 2026-12-07 |
+| [#37519](https://github.com/sgl-project/sglang/issues/37519) | [Roadmap][Feature] Support T-Head PPU | highest-priority | 2026-12-26 |
+| [#36941](https://github.com/sgl-project/sglang/issues/36941) | [GB10] Long prefill (>40k tokens) exhausts unified memory and silently kills the worker rank — no traceback, no OOM record; cross-stack control passes at 54k | 无 | 2026-11-08 |
+| [#36669](https://github.com/sgl-project/sglang/issues/36669) | [Bug] GLM-5.3-Flash thinking output degenerates into repeated '!' under multi-tool agentic prompts | 无 | 2026-11-06 |
+| [#36118](https://github.com/sgl-project/sglang/issues/36118) | [Bug] Qwen3.8 DFlash2 TTFT regresses 3.1% from db2eb475 to 95f5ecd3 on RTX PRO 6000 Blackwell | 无 | 2026-11-22 |
+| [#35822](https://github.com/sgl-project/sglang/issues/35822) | [Bug] EAGLE speculative decoding (native Qwen3.5/3.8 MTP) hangs in tree_speculative_sampling_target_only on Ampere (2x A2, TP=2, 100% GPU util / low power) | 无 | 2026-12-31 |
+| [#35376](https://github.com/sgl-project/sglang/issues/35376) | [RFC] Orchestrator-facing Elastic EP lifecycle contract | 无 | 2026-12-02 |
+| [#34510](https://github.com/sgl-project/sglang/issues/34510) | [Tracking] PD disaggregation shared-protocol unification | 无 | 2026-12-30 |
+| [#33713](https://github.com/sgl-project/sglang/issues/33713) | unified_cache: MAMBA component nodes are pruned instead of downgraded on device eviction, breaking host-tier loadback | 无 | 2026-12-15 |
+| [#33522](https://github.com/sgl-project/sglang/issues/33522) | [Roadmap]Fast Engine Recovery: Weight Cache Daemon | 无 | 2026-12-26 |
+| [#33422](https://github.com/sgl-project/sglang/issues/33422) | [Perf] DeepSeek-V4 dsv4 prefill on SM120 (4x RTX PRO 6000, TP=4): ~2-7K tok/s vs ~12.5K reported via vLLM/marlin on identical hardware — expected? tuning guidance? | 无 | 2026-11-13 |
+| [#32321](https://github.com/sgl-project/sglang/issues/32321) | [RFC] Apple Silicon serving redesign: Torch-owned SRT path with an exported whole-model MLX region (roadmap) | apple-silicon | 2026-12-30 |
+| [#31051](https://github.com/sgl-project/sglang/issues/31051) | Weight Loader v2 — protocol and migration plan (PR1–PR6) | inactive | 2026-12-09 |
+| [#30599](https://github.com/sgl-project/sglang/issues/30599) | [Feature][AMD] Officially support consumer Radeon RDNA3/RDNA4 (gfx1100/gfx1201) — tracking + enablement plan | amd | 2026-12-13 |
+| [#29736](https://github.com/sgl-project/sglang/issues/29736) | [Roadmap][DCP] Decode Context Parallelism & Helix Parallelism (2026 Q4) | 无 | 2026-12-22 |
+| [#29709](https://github.com/sgl-project/sglang/issues/29709) | [RFC]: KV Cache Events for HiCache L3 Storage Backends | RFC | 2026-12-26 |
+| [#27214](https://github.com/sgl-project/sglang/issues/27214) | model: support new diffusion models | good first issue, help wanted, Multi-modal, new-model, diffusion | 2026-12-31 |
+| [#26340](https://github.com/sgl-project/sglang/issues/26340) | CUDA Coredump Tracker | 无 | 2026-12-27 |
+| [#25598](https://github.com/sgl-project/sglang/issues/25598) | NPU Development Roadmap (2026 H2) | npu | 2026-11-17 |
+| [#23705](https://github.com/sgl-project/sglang/issues/23705) | [Roadmap] Adaptive Speculative Decoding Roadmap | 无 | 2026-12-26 |
+| [#23206](https://github.com/sgl-project/sglang/issues/23206) | [RFC] Sglang non-GPU process rust migration | 无 | 2026-12-23 |
+| [#21788](https://github.com/sgl-project/sglang/issues/21788) | [Roadmap] Prefill Context Parallelism  (2026 Q4) | high priority | 2026-12-20 |
+| [#21302](https://github.com/sgl-project/sglang/issues/21302) | [AITER-Upgrade] PR readiness | 无 | 2026-12-24 |
+| [#21085](https://github.com/sgl-project/sglang/issues/21085) | [Bug] flashinfer gdn kernel not working | good first issue | 2026-10-22 |
+| [#19612](https://github.com/sgl-project/sglang/issues/19612) | [Feature] Unified JIT / Precompilation Cache Directory | good first issue | 2026-12-27 |
+| [#19087](https://github.com/sgl-project/sglang/issues/19087) | [Feature] Detailed Break down of time spend on Launching SGLang Diffusion | good first issue | 2026-04-17 |
+| [#18979](https://github.com/sgl-project/sglang/issues/18979) | [Feature] Profile the update weights from disk API of SGLang Diffusion | good first issue | 2026-11-24 |
+| [#18891](https://github.com/sgl-project/sglang/issues/18891) | [Feature] Compare the server-disk checksum in VAE and text encoder for update weights from disk of Diffusion models | good first issue | 2026-03-03 |
+| [#18427](https://github.com/sgl-project/sglang/issues/18427) | [Feature] Carefully remove duplicated cotents in SGLang Docs and SGLang Cooklook | documentation, good first issue | 2026-12-25 |
+| [#18072](https://github.com/sgl-project/sglang/issues/18072) | [Feature] Adding RISC-V Vector Extension (RVV) Attention Backend for SGLang. | 无 | 2026-11-16 |
+| [#17050](https://github.com/sgl-project/sglang/issues/17050) | [Tracking] CI Test Failures and Fixes | 无 | 2027-01-01 |
+| [#16565](https://github.com/sgl-project/sglang/issues/16565) | [Roadmap][Feature] Support Moore Threads (MUSA) GPU | mthreads, inactive | 2026-12-28 |
+| [#15344](https://github.com/sgl-project/sglang/issues/15344) | [Roadmap] SGLang Prefill-Only 2026 CY26H1 and CY26H2 Design Proposal & Roadmap | wip, feature | 2026-12-26 |
+| [#13884](https://github.com/sgl-project/sglang/issues/13884) | SGLang Cookbook Community Contribution Roadmap | good first issue | 2025-12-16 |
+| [#13809](https://github.com/sgl-project/sglang/issues/13809) | [Feature] Reduce constrained-decoding overhead in TP | good first issue | 2026-09-11 |
+| [#13626](https://github.com/sgl-project/sglang/issues/13626) | [Feature] Mixed ChunkPrefill Optimization Roadmap | enhancement | 2026-12-26 |
+| [#13363](https://github.com/sgl-project/sglang/issues/13363) | [Roadmap] sglang auto tuner | good first issue | 2026-10-07 |
+| [#12562](https://github.com/sgl-project/sglang/issues/12562) | [Feature] Simplify `tree_speculative_sampling_target_only` | good first issue | 2026-10-23 |
+| [#11186](https://github.com/sgl-project/sglang/issues/11186) | [Feature] Support piggyback server load report. | good first issue | 2026-12-01 |
+| [#10585](https://github.com/sgl-project/sglang/issues/10585) | [Feature] Integrate KVPress in order to try more KV cache optimization heuristics easily | good first issue | 2026-12-22 |
+| [#10492](https://github.com/sgl-project/sglang/issues/10492) | Reducing the time to import sglang | good first issue, high priority | 2026-12-03 |
+| [#9889](https://github.com/sgl-project/sglang/issues/9889) | [Performance] Remove instances of `torch.nonzero()` where appropriate | good first issue, performance | 2026-10-10 |
+| [#9674](https://github.com/sgl-project/sglang/issues/9674) | [Feature] Create benchmark and dataset usage scripts for embedding models | good first issue, help wanted | 2026-09-23 |
+| [#8174](https://github.com/sgl-project/sglang/issues/8174) | [Bug] Mllama ambiguous multi-image behaviour | good first issue, help wanted, Multi-modal | 2026-07-08 |
+| [#7893](https://github.com/sgl-project/sglang/issues/7893) | [Feature] Enable EPLB in Draft Models | good first issue | 2026-03-03 |
+| [#7892](https://github.com/sgl-project/sglang/issues/7892) | [Feature] Enable Two-Batch Overlap in Draft Models | good first issue | 2026-01-21 |
+| [#7433](https://github.com/sgl-project/sglang/issues/7433) | [Bug] Kimi VL GPU memory usage too high | good first issue, Multi-modal | 2026-07-18 |
+| [#6483](https://github.com/sgl-project/sglang/issues/6483) | [Feature] Support varied input formats for remaining VLM | good first issue, help wanted | 2026-09-04 |
+| [#5964](https://github.com/sgl-project/sglang/issues/5964) | [Feature] Support more multi-modal input for VLM | good first issue, help wanted, feature, Multi-modal | 2026-05-06 |
+| [#5948](https://github.com/sgl-project/sglang/issues/5948) | [Feature] Qwen3 Provide Ability to Turn off Thinking on server startup | good first issue | 2026-10-22 |
+| [#3725](https://github.com/sgl-project/sglang/issues/3725) | Extensive benchmarking of reasoning models including variance | good first issue | 2025-03-08 |
+| [#3642](https://github.com/sgl-project/sglang/issues/3642) | [Feature] Automatically truncate when the maximum tokens are exceeded instead of throwing an error | good first issue | 2026-03-29 |
+| [#3365](https://github.com/sgl-project/sglang/issues/3365) | [Feature] support `gather` instead of `all_gather` when gathering the logits | good first issue, help wanted | 2026-10-04 |
+| [#3244](https://github.com/sgl-project/sglang/issues/3244) | [Feature] Add examples for running SGLang on Slurm | documentation, good first issue, help wanted | 2026-07-03 |
+| [#3050](https://github.com/sgl-project/sglang/issues/3050) | [Bug] Decode Throughput Inconsistency Between bench_serving and Engine Logs | good first issue, help wanted | 2026-12-07 |
+| [#2729](https://github.com/sgl-project/sglang/issues/2729) | [Feature] Support bitsandbytes in QWen2 VL | good first issue, help wanted | 2026-11-06 |
+| [#2345](https://github.com/sgl-project/sglang/issues/2345) | [Feature] Serving VLM VILA | good first issue, help wanted | 2026-12-15 |
+| [#2272](https://github.com/sgl-project/sglang/issues/2272) | [Kernel] cuDNN attention backend | enhancement, good first issue, help wanted, high priority | 2026-11-30 |
+| [#1763](https://github.com/sgl-project/sglang/issues/1763) | [Feature] Request to 8-bit Quantization of Attention with SageAttention | good first issue | 2026-10-22 |
+| [#1715](https://github.com/sgl-project/sglang/issues/1715) | [Feature] Cascade attention kernels  | good first issue, high priority | 2026-12-06 |
+| [#1190](https://github.com/sgl-project/sglang/issues/1190) | [Feature] Jamba 1.5 Support PLS | good first issue, new-model | 2026-03-11 |
 
-**下一批推荐（继续按编号复核取用）**：
-#63759、#63748、#63342、#63465、#63689、#63823、#59911、#59845、#59681、#59309、#59301、#58952、#58951、#58957、#58770、#58768、#58766、#58771、#58769、#58194、#58040、#57979、#57888、#57838、#57699、#57683、#57643、#57615、#57441、#57308、#57286、#57212、#57059、#57015、#56940、#56990、#56820、#56819、#56645、#56575、#56528、#56527、#56363、#55941、#55882、#55739、#55761、#55707、#55493、#55479、#55413、#55360、#55267、#55262、#55113、#54926、#54900、#54778、#54775、#54753、#54740、#54694、#54358、#54114、#52612、#52090、#52041、#52040、#51837、#51836、#51835、#51834、#51833、#51832、#52091、#51223、#51218、#51036、#50879、#50737、#50735、#50644、#50516、#50424、#50377、#50351、#50221、#50206、#50139、#50132、#49550、#49261、#49256、#49250、#49175、#49129、#49108、#48793、#48557、#48561、#48172、#47759、#47420、#47125、#44840、#44501、#44187、#43979、#43888、#43857、#42071、#40835、#39942、#6357
+## 3. 已解决 / 已有 PR 归档
 
-## 2. 完整候选池（403 条，按编号倒序）
+- 本 fork 已修复并验证：#63425 → [`issue-63425.md`](./issue-63425.md)
+- 上游已合并 PR 的 issue（10 个）：[#63766](./issue-63766.md)、[#60314](./issue-60314.md)、[#63391](./issue-63391.md)、[#63374](./issue-63374.md)、[#59843](./issue-59843.md)、[#59129](./issue-59129.md)、[#60366](./issue-60366.md)、[#62712](./issue-62712.md)、[#62938](./issue-62938.md)、[#62316](./issue-62316.md)
+- 上游 open 且已有 PR 的 issue：756 个（含 #63425，其中 755 个已生成阅读笔记）；全部索引见 [`issue-solved-and-pr-index.md`](./issue-solved-and-pr-index.md)
 
-说明：以下为全部 open issue 中去除 GPU/Triton/CUDA kernel、ROCm/NPU/AMD/Intel/Apple 硬件、性能基准/RFC/Feature/Roadmap/Tracking/CI、Rust router/gateway、HiCache/Hisparse 等需要专用环境的大模块后保留的候选；执行前仍需按第 0 节复核当前状态与可复现性。
+## 4. 筛选口径
 
-| Issue | 标题 | 创建日期 | 评论数 |
-|---|---|---|---|
-| [#63927](https://github.com/sgl-project/sglang/issues/63927) | [Bug] `tool_choice: "required"` returns a 500 with `--grammar-backend llguidance` and the qwen tool parser | 2027-01-01 | 0 |
-| [#63823](https://github.com/sgl-project/sglang/issues/63823) | [Bug] DeepSeek-V4.1: a short prompt behind a longer one with the same prefix is answered from late-layer KV that was never written for it | 2027-01-01 | 0 |
-| [#63815](https://github.com/sgl-project/sglang/issues/63815) | [Bug] `Qwen2ForCausalLM.set_embed_and_head()` double-deletes tied embedding weight and crashes speculative decoding startup with `AttributeError` | 2027-01-01 | 2 |
-| [#63794](https://github.com/sgl-project/sglang/issues/63794) | [Bug] PD disaggregation fails on Gemma-4 26B (TP=2 -> TP=4) because SWA head slicing uses full-attention KV head count | 2027-01-01 | 0 |
-| [#63759](https://github.com/sgl-project/sglang/issues/63759) | [Bug] One request can kill the server with `--sampling-backend pytorch` when a logit processor bans every token the grammar allows | 2027-01-01 | 0 |
-| [#63748](https://github.com/sgl-project/sglang/issues/63748) | [Bug] A single `beam_width` request crashes the scheduler when the server runs with `--enable-lora` | 2027-01-01 | 0 |
-| [#63737](https://github.com/sgl-project/sglang/issues/63737) | [Bug] `Qwen2ForCausalLM` crashes at startup with `AssertionError: Incompatible dtypes` under `--rl-on-policy-target fsdp` | 2027-01-01 | 0 |
-| [#63728](https://github.com/sgl-project/sglang/issues/63728) | [Bug] `AfmoeForCausalLM` crashes on startup warmup with `NotImplementedError: Cannot copy out of meta tensor` under `--weight-cache-mode daemon` | 2027-01-01 | 1 |
-| [#63696](https://github.com/sgl-project/sglang/issues/63696) | [Bug] `--lora-backend torch_native` fails at startup with NEXTN speculative decoding | 2026-12-31 | 0 |
-| [#63689](https://github.com/sgl-project/sglang/issues/63689) | [Bug] scheduler: two checks still charge `ignore_eos` requests in full after #56979, so the queue closes while KV memory is free | 2026-12-31 | 2 |
-| [#63627](https://github.com/sgl-project/sglang/issues/63627) | [Bug] minimax-m3: repeated tool parameter emits duplicate JSON keys in streaming and folds to a list in one-shot | 2026-12-31 | 0 |
-| [#63572](https://github.com/sgl-project/sglang/issues/63572) | [Bug] Adding a video to a chat re-encodes earlier videos covered by the KV prefix | 2026-12-31 | 0 |
-| [#63551](https://github.com/sgl-project/sglang/issues/63551) | [Bug] `--enable-eplb` without expert parallelism fails at startup with an empty `AssertionError` | 2026-12-31 | 0 |
-| [#63544](https://github.com/sgl-project/sglang/issues/63544) | [Bug] A stop string is missed when the model writes it with more tokens than the tokenizer would | 2026-12-31 | 0 |
-| [#63508](https://github.com/sgl-project/sglang/issues/63508) | [Bug] Mistral compact streaming emits unknown tool markup as text and drops the next valid call | 2026-12-31 | 0 |
-| [#63465](https://github.com/sgl-project/sglang/issues/63465) | [Bug] Gemma3 loader silently accepts missing weights: completeness check is disabled | 2026-12-31 | 0 |
-| [#63379](https://github.com/sgl-project/sglang/issues/63379) | [Doc] server_arguments.mdx: 13 rows list fewer option values than the CLI actually accepts | 2026-12-31 | 1 |
-| [#63342](https://github.com/sgl-project/sglang/issues/63342) | [Bug] LPM load reporting ignores 128 freshly matched prefixes when the waiting queue reaches 129 requests | 2026-12-30 | 0 |
-| [#63235](https://github.com/sgl-project/sglang/issues/63235) | [Doc] The docs still tell users to pass --enable-dp-attention, which SGLang 1.0 removed | 2026-12-30 | 1 |
-| [#63106](https://github.com/sgl-project/sglang/issues/63106) | [Bug] InternLM streaming emits a phantom nameless "{}" tool call after dropping an undefined tool | 2026-12-30 | 1 |
-| [#63096](https://github.com/sgl-project/sglang/issues/63096) | [Bug] Multi-turn server_traffic sends stream_options when the request overrides stream to false | 2026-12-30 | 1 |
-| [#62915](https://github.com/sgl-project/sglang/issues/62915) | [Bug] `meta_info.weight_versions` attributes one old-weight token to the new version after an in-place pause and weight update with overlap scheduling | 2026-12-29 | 1 |
-| [#62895](https://github.com/sgl-project/sglang/issues/62895) | [Bug] sglang-processor: DeepSeek-V4/V4.1 thinking ignores `thinking_mode`, `enable_thinking` and `reasoning_effort: "none"` | 2026-12-29 | 0 |
-| [#62893](https://github.com/sgl-project/sglang/issues/62893) | [Bug] [Responses] /v1/responses accepts and echoes truncation but ignores the per-request strategy | 2026-12-29 | 0 |
-| [#62789](https://github.com/sgl-project/sglang/issues/62789) | [Bug] Ascend performance guide still uses the removed offline_throughput module | 2026-12-29 | 0 |
-| [#62786](https://github.com/sgl-project/sglang/issues/62786) | [Bug] glm47 / glm: identifiers that look like JSON numbers are rewritten for untyped tool parameters (12345678E123 → 1.2345678e+130, 12345678E512 → Infinity) | 2026-12-29 | 4 |
-| [#62763](https://github.com/sgl-project/sglang/issues/62763) | [Bug] Nightly precision regression reports a tensor name mismatch when the comparator fails to start | 2026-12-29 | 0 |
-| [#62757](https://github.com/sgl-project/sglang/issues/62757) | [Bug] [Docs] GLM-4.6V cookbook generates non-existent zai-org/GLM-4.6V-Flash-FP8 checkpoint for most hardware platforms | 2026-12-29 | 0 |
-| [#62646](https://github.com/sgl-project/sglang/issues/62646) | [Bug] speculative: Draft tree branches are extended with another branch's draft KV cache | 2026-12-29 | 2 |
-| [#62609](https://github.com/sgl-project/sglang/issues/62609) | [Docs] Clarify beta input in KDA packed decode | 2026-12-28 | 0 |
-| [#62594](https://github.com/sgl-project/sglang/issues/62594) | [Bug] `--prefill-attention-backend qsa` on a model without QSA crashes at startup: `'MHATokenToKVPool' object has no attribute 'qsa_compress_ratio'` | 2026-12-28 | 0 |
-| [#62559](https://github.com/sgl-project/sglang/issues/62559) | [Bug] glm_loop (GLM-5.4 Day-0): scatter/gather index-out-of-bounds crash under concurrent prefills with attention context-parallel | 2026-12-28 | 2 |
-| [#62554](https://github.com/sgl-project/sglang/issues/62554) | [Bug] `--enable-linear-replayssm-spec` without a speculative algorithm crashes at startup on GDN models: `TypeError: unsupported operand type(s) for //: 'NoneType' and 'int'` | 2026-12-28 | 1 |
-| [#62367](https://github.com/sgl-project/sglang/issues/62367) | [Bug] [Embeddings] Matryoshka dimensions validation checks model_config.hidden_size instead of actual embedding output width, silently returning fewer dimensions than requested | 2026-12-28 | 0 |
-| [#62328](https://github.com/sgl-project/sglang/issues/62328) | [Bug] /v1/messages/count_tokens leaves out image tokens: 19 for a request that uses 786 | 2026-12-28 | 3 |
-| [#62325](https://github.com/sgl-project/sglang/issues/62325) | [Bug] DeepSeek-V4/V4.1: response_format grammar enforced inside <think> when SGLANG_DEFAULT_THINKING=1, content is empty | 2026-12-28 | 0 |
-| [#62256](https://github.com/sgl-project/sglang/issues/62256) | [Bug] pythonic: a tool call with a line break or an unescaped quote in a string is dropped and the reply is empty | 2026-12-28 | 0 |
-| [#62240](https://github.com/sgl-project/sglang/issues/62240) | [Bug] PD decode: a prompt near the KV pool size is never admitted and blocks every request behind it for 5 minutes | 2026-12-27 | 0 |
-| [#62209](https://github.com/sgl-project/sglang/issues/62209) | [Bug] SGLANG_RADIX_FORCE_MISS on hybrid (Mamba/GDN) models: a forced miss still copies the matched prefix's recurrent state | 2026-12-27 | 1 |
-| [#62208](https://github.com/sgl-project/sglang/issues/62208) | [Bug] Streaming session + SGLANG_RADIX_FORCE_MISS: each continued turn leaks the KV slots of the session's row | 2026-12-27 | 0 |
-| [#62193](https://github.com/sgl-project/sglang/issues/62193) | [Bug] [Config] --mem-fraction-static accepts values > 1.0, computing negative slack and inflating the KV cache budget past free GPU memory | 2026-12-27 | 0 |
-| [#62169](https://github.com/sgl-project/sglang/issues/62169) | [Bug] deepseek_ocr._REL_POS_CACHE keyed by raw data_ptr() returns stale relative-position tables after tensor reuse or in-place weight updates | 2026-12-27 | 0 |
-| [#62168](https://github.com/sgl-project/sglang/issues/62168) | [Bug] Mixed chunked prefill counts decode rows as uncached prefill tokens | 2026-12-27 | 0 |
-| [#62166](https://github.com/sgl-project/sglang/issues/62166) | [Bug] Parallel sampling runs a redundant prefill when radix caching is disabled | 2026-12-27 | 0 |
-| [#62107](https://github.com/sgl-project/sglang/issues/62107) | [Bug] DeepSeek-V4.1 image grids are ignored when enforcing ViT patch budgets | 2026-12-27 | 0 |
-| [#62106](https://github.com/sgl-project/sglang/issues/62106) | [Bug] Non-causal sliding-window attention is ignored in TorchNativeAttnBackend | 2026-12-27 | 0 |
-| [#62105](https://github.com/sgl-project/sglang/issues/62105) | [Bug] Streamed /v1/completions can pair one prompt's ID with another prompt's routed experts | 2026-12-27 | 3 |
-| [#62044](https://github.com/sgl-project/sglang/issues/62044) | [Bug] Ling-3.3-flash cannot load with --pp-size > 1: Incomplete Ling MLA projections (bailing_moe_v3 load_weights) | 2026-12-27 | 0 |
-| [#61898](https://github.com/sgl-project/sglang/issues/61898) | [Bug] parser: InklingDetector.finish drops trailing partial control-token text in streaming | 2026-12-26 | 0 |
-| [#61889](https://github.com/sgl-project/sglang/issues/61889) | [Bug] Scheduler dies with AssertionError when a request with logprobs is retracted under --enable-mixed-chunk | 2026-12-26 | 2 |
-| [#61866](https://github.com/sgl-project/sglang/issues/61866) | [Bug] BCG leaves the recorder active if the first capture_begin() fails | 2026-12-26 | 1 |
-| [#61840](https://github.com/sgl-project/sglang/issues/61840) | [Bug] speculative: STANDALONE with a Qwen3.5 draft loads the draft as an MTP head and crashes at start-up | 2026-12-26 | 1 |
-| [#61812](https://github.com/sgl-project/sglang/issues/61812) | [Bug] k2_horizon: without streaming, the tool call is lost when the reply also mentions `<ifm\|tool_calls>` | 2026-12-26 | 0 |
-| [#61809](https://github.com/sgl-project/sglang/issues/61809) | [Bug] spec: DSPARK STS data collection ignores compact verify mode (padded rows corrupt the prefix label) | 2026-12-26 | 0 |
-| [#61805](https://github.com/sgl-project/sglang/issues/61805) | [Bug] scheduler: waiting-queue timeout poll re-aborts queued error stubs, replacing their error with a 503 | 2026-12-26 | 0 |
-| [#61800](https://github.com/sgl-project/sglang/issues/61800) | [Bug] function_call: MinimaxM3Detector streams tool calls for tools absent from the request | 2026-12-26 | 0 |
-| [#61794](https://github.com/sgl-project/sglang/issues/61794) | [Bug] iquest_q1: the tool call is lost when a string argument contains `</iquest_tool_call>` | 2026-12-26 | 1 |
-| [#61781](https://github.com/sgl-project/sglang/issues/61781) | [Bug] gigachat4 / gigachat35: closing tags inside a string argument drop the argument or the whole tool call | 2026-12-26 | 2 |
-| [#61770](https://github.com/sgl-project/sglang/issues/61770) | [Bug] cohere_command4: `<\|END_ACTION\|>` inside a string argument silently cuts the argument | 2026-12-26 | 0 |
-| [#61762](https://github.com/sgl-project/sglang/issues/61762) | [Bug] dots: `</invoke>` or `</dots_function_call>` inside a string argument drops the argument or the whole call | 2026-12-26 | 2 |
-| [#61743](https://github.com/sgl-project/sglang/issues/61743) | [Bug] hunyuan: `</tool_call>` inside a string argument silently cuts or drops the argument | 2026-12-26 | 0 |
-| [#61718](https://github.com/sgl-project/sglang/issues/61718) | [Bug] step3: closing markers inside a string argument drop the argument or the whole tool call | 2026-12-26 | 0 |
-| [#61715](https://github.com/sgl-project/sglang/issues/61715) | [Bug] Absorbed-MLA KV-B LoRA intermediates ignore SGLANG_OPT_LORA_OVERLAP_MAIN_ALLOC | 2026-12-26 | 3 |
-| [#61705](https://github.com/sgl-project/sglang/issues/61705) | [Bug] minimax-m3: tool-call tags inside a string argument cut or drop the call without streaming, streaming is correct | 2026-12-26 | 0 |
-| [#61689](https://github.com/sgl-project/sglang/issues/61689) | [Bug] k2_horizon: tool calls are often lost with `tool_call_format: "json"` | 2026-12-26 | 2 |
-| [#61680](https://github.com/sgl-project/sglang/issues/61680) | [Bug] k2_horizon reasoning parser: `content` is empty at low and medium reasoning effort | 2026-12-26 | 1 |
-| [#61676](https://github.com/sgl-project/sglang/issues/61676) | [Bug] NGRAM with `--speculative-use-rejection-sampling` passes startup, then the first request with temperature > 0 kills the server | 2026-12-25 | 0 |
-| [#61668](https://github.com/sgl-project/sglang/issues/61668) | [Bug] zyphra_xml: the tool call is lost when a string argument contains `</function>` or `</zyphra_tool_call>` | 2026-12-25 | 0 |
-| [#61667](https://github.com/sgl-project/sglang/issues/61667) | [Bug] Transformers EmbeddingMixin silently collapses pooling_type="MEAN" to PoolingType.LAST | 2026-12-25 | 0 |
-| [#61666](https://github.com/sgl-project/sglang/issues/61666) | [Bug] Granite 3.1 ignores config.logits_scaling under model_impl="transformers", inflating next-token log-probability gaps ~8x | 2026-12-25 | 0 |
-| [#61665](https://github.com/sgl-project/sglang/issues/61665) | [Bug] Qwen2-Audio omits attention_mask on audio_tower, corrupting embeddings and predictions for clips under 30 s | 2026-12-25 | 0 |
-| [#61657](https://github.com/sgl-project/sglang/issues/61657) | [Bug] k2_horizon: the tool call is lost when an argument contains `</ifm\|tool_call>` | 2026-12-25 | 0 |
-| [#61649](https://github.com/sgl-project/sglang/issues/61649) | [Bug] mimo: `</function>` inside a string argument silently drops the argument, and `</tool_call>` loses the whole call | 2026-12-25 | 0 |
-| [#61643](https://github.com/sgl-project/sglang/issues/61643) | [Bug] minimax-m2: `</invoke>` or `</minimax:tool_call>` inside a string argument silently cuts or drops the argument | 2026-12-25 | 0 |
-| [#61629](https://github.com/sgl-project/sglang/issues/61629) | [Bug] lfm2: the tool call is lost when a string argument contains `<\|tool_call_end\|>` | 2026-12-25 | 1 |
-| [#61623](https://github.com/sgl-project/sglang/issues/61623) | [Bug] glm (GLM-4.5/4.6): `</tool_call>` inside a string argument silently drops the argument, and streaming returns invalid JSON | 2026-12-25 | 0 |
-| [#61614](https://github.com/sgl-project/sglang/issues/61614) | [Bug] gpt-oss tool parser calls the wrong tool, or none, when a tool name has a dot | 2026-12-25 | 4 |
-| [#61585](https://github.com/sgl-project/sglang/issues/61585) | [Bug] Zero-token prompts can reach scheduler or raise IndexError instead of a 400 | 2026-12-25 | 0 |
-| [#61567](https://github.com/sgl-project/sglang/issues/61567) | [Bug] poolside_v1: literal </arg_value> or </tool_call> in a string truncates the value | 2026-12-25 | 0 |
-| [#61486](https://github.com/sgl-project/sglang/issues/61486) | [Bug] bot-bump-sglang-version.yml runs scripts/release/bump_sglang_version.py deleted in #21231 | 2026-12-25 | 0 |
-| [#61474](https://github.com/sgl-project/sglang/issues/61474) | [Bug] n > 1 reports a cold prompt as fully cached in cached_tokens | 2026-12-25 | 1 |
-| [#61462](https://github.com/sgl-project/sglang/issues/61462) | [Bug] Streamed chat and completions with n > 1 switch the response id between chunks | 2026-12-25 | 0 |
-| [#61448](https://github.com/sgl-project/sglang/issues/61448) | [Bug] [Distributed] WeightUpdater.init_weights_update_group silently overwrites an existing process group handle on duplicate group_name | 2026-12-25 | 0 |
-| [#61421](https://github.com/sgl-project/sglang/issues/61421) | [Bug] FlexKV layerwise load can evict the cached prefix it extends | 2026-12-25 | 0 |
-| [#61399](https://github.com/sgl-project/sglang/issues/61399) | [Bug] return_hidden_states=True puts a matrix in the per-token list after a request is retracted | 2026-12-25 | 0 |
-| [#61307](https://github.com/sgl-project/sglang/issues/61307) | [Bug] [Multimodal] Multimodal image and audio data: URL loaders unconditionally base64-decode payloads regardless of declared encoding | 2026-12-24 | 0 |
-| [#61304](https://github.com/sgl-project/sglang/issues/61304) | [Bug] [Weight Loader] CLIPModel weight-loader monkey patch hardcodes *.bin, breaking safetensors-only CLIP checkpoints | 2026-12-24 | 0 |
-| [#61303](https://github.com/sgl-project/sglang/issues/61303) | [Bug] [Multimodal] MiMoProcessor.smart_resize bypasses the 200:1 aspect-ratio limit when min(height, width) < factor | 2026-12-24 | 0 |
-| [#61300](https://github.com/sgl-project/sglang/issues/61300) | [Bug] [Storage] Hf3fsUsrBioClient.check uses all() instead of any(), allowing partially invalid batches to bypass bounds checks and overflow shared memory | 2026-12-24 | 0 |
-| [#61299](https://github.com/sgl-project/sglang/issues/61299) | [Bug] [KV Events] ZmqEventPublisher.offset_endpoint_port corrupts ephemeral port 0 and misclassifies TCP hosts containing "inproc" | 2026-12-24 | 2 |
-| [#61243](https://github.com/sgl-project/sglang/issues/61243) | [Bug] gemma4: `<tool_call\|>` inside a string argument cuts the tool call short | 2026-12-24 | 0 |
-| [#61235](https://github.com/sgl-project/sglang/issues/61235) | [Bug] qwen3_coder: writing an XML file with `<function>` elements truncates the file, and streaming returns invalid JSON | 2026-12-24 | 1 |
-| [#61222](https://github.com/sgl-project/sglang/issues/61222) | [Bug] deepseekv31: `<｜tool▁call▁end｜>` inside a string argument loses the tool call, and streaming repeats the arguments thousands of times | 2026-12-24 | 1 |
-| [#61178](https://github.com/sgl-project/sglang/issues/61178) | [Bug] GDN fused decode: AssertionError conv_state_indices.shape == (batch,) on first use (Qwen3.5 hybrid embedding server, v1.0.0) | 2026-12-24 | 3 |
-| [#61129](https://github.com/sgl-project/sglang/issues/61129) | [Bug] BERT reranking can fail with HTTP 500 when batched with plain /encode requests | 2026-12-24 | 0 |
-| [#61040](https://github.com/sgl-project/sglang/issues/61040) | [Bug]  SGLang v1.0.1 auto-selects incorrect reasoning parser for Qwen3.8-Flash-Next | 2026-12-24 | 0 |
-| [#61020](https://github.com/sgl-project/sglang/issues/61020) | [Bug] minimax-m2 and ernie55 tool-call parsers drop leading and trailing newlines from string arguments | 2026-12-24 | 1 |
-| [#61007](https://github.com/sgl-project/sglang/issues/61007) | [Bug] Duplicate BOS token on text-only Responses API requests to multimodal models | 2026-12-23 | 2 |
-| [#60842](https://github.com/sgl-project/sglang/issues/60842) | [Bug] row_logsumexp and row_logsumexp_topk return inconsistent log_sum for multi-block rows with infinite maxima | 2026-12-23 | 2 |
-| [#60840](https://github.com/sgl-project/sglang/issues/60840) | [Bug] HermesDetector batch/stream divergence: unclosed <tool_call> at EOF emits spurious tool call in streaming only | 2026-12-23 | 1 |
-| [#60786](https://github.com/sgl-project/sglang/issues/60786) | [Bug] pythonic tool-call parser returns the call as text when the tool name has a hyphen or a dot | 2026-12-23 | 0 |
-| [#60783](https://github.com/sgl-project/sglang/issues/60783) | [Bug] llama3 tool-call parser drops part of a streamed JSON answer that has a `"name"` key | 2026-12-23 | 0 |
-| [#60760](https://github.com/sgl-project/sglang/issues/60760) | [Security] HF3FS metadata server accepts unauthenticated metadata read/write requests | 2026-12-23 | 0 |
-| [#60605](https://github.com/sgl-project/sglang/issues/60605) | [Bug] `/v1/completions` ignores the model's `generation_config.json` defaults (`--sampling-defaults model`) | 2026-12-22 | 0 |
-| [#60598](https://github.com/sgl-project/sglang/issues/60598) | [Bug] disaggregation: PD never checks that both sides agree on the DSA index-K preshuffle layout | 2026-12-22 | 0 |
-| [#60595](https://github.com/sgl-project/sglang/issues/60595) | [Bug] HermesDetector leaks literal </tool_call> closing tags into delta.content on parallel streaming tool calls | 2026-12-22 | 0 |
-| [#60580](https://github.com/sgl-project/sglang/issues/60580) | [Bug] /v1/responses and /v1/messages add `"strict": false` to every tool in the prompt, /v1/chat/completions doesn't | 2026-12-22 | 0 |
-| [#60579](https://github.com/sgl-project/sglang/issues/60579) | [Bug] `response_format: structural_tag` silently ignores schema keywords that `json_schema` rejects (uniqueItems, not, contains, …) | 2026-12-22 | 0 |
-| [#60578](https://github.com/sgl-project/sglang/issues/60578) | [Bug] Regex and EBNF output can end too early: xgrammar matches the EOS token as the literal text `<\|im_end\|>` | 2026-12-22 | 3 |
-| [#60567](https://github.com/sgl-project/sglang/issues/60567) | [Bug] xgrammar backend silently drops multi-branch allOf JSON Schemas, accepting any JSON | 2026-12-22 | 0 |
-| [#60542](https://github.com/sgl-project/sglang/issues/60542) | [Bug] `--config` YAML files cannot set `--flag/--no-flag` options (`BooleanOptionalAction`) | 2026-12-22 | 0 |
-| [#60482](https://github.com/sgl-project/sglang/issues/60482) | [Bug] Pythonic parser misses the entire tool call list when the first keyword has a space before = | 2026-12-22 | 0 |
-| [#60441](https://github.com/sgl-project/sglang/issues/60441) | [Bug] Static worker discovery admits a warming Prefill as Plain | 2026-12-22 | 0 |
-| [#60423](https://github.com/sgl-project/sglang/issues/60423) | [Bug] dots and xing4_0 tool-call parsers strip leading indentation and trailing newlines from string arguments | 2026-12-22 | 2 |
-| [#60422](https://github.com/sgl-project/sglang/issues/60422) | [Bug] LFM2 tool-call parser returns an empty reply when a tool name has a hyphen | 2026-12-22 | 4 |
-| [#60421](https://github.com/sgl-project/sglang/issues/60421) | [Bug] MiMo tool-call parser HTML-unescapes argument values, so `&region=` in a URL becomes `®ion=` | 2026-12-22 | 1 |
-| [#60159](https://github.com/sgl-project/sglang/issues/60159) | [Bug] Embeddings are not unit length in bfloat16: the pooler normalizes in the model's dtype | 2026-12-21 | 0 |
-| [#60086](https://github.com/sgl-project/sglang/issues/60086) | [Bug] Empty state_wire ([]) stripped to None silently bypasses check_state_wire for Decode-only DRAFT_RING / CORRECTOR_RING | 2026-12-21 | 1 |
-| [#59988](https://github.com/sgl-project/sglang/issues/59988) | [Bug] Fixed-pool door clip and decode projection ignore the speculative decode-ahead | 2026-12-21 | 0 |
-| [#59936](https://github.com/sgl-project/sglang/issues/59936) | [Bug] rotary_embedding reads/writes out of bounds when rot_dim > head_size (host wrapper does not validate rot_dim <= head_size) | 2026-12-20 | 0 |
-| [#59934](https://github.com/sgl-project/sglang/issues/59934) | [Bug] A cancelled chunked prefill can evict a live waiter during a retract pause | 2026-12-20 | 0 |
-| [#59911](https://github.com/sgl-project/sglang/issues/59911) | [Bug] Zero-width stop_regex can match inside a hidden special token and delete visible output | 2026-12-20 | 0 |
-| [#59908](https://github.com/sgl-project/sglang/issues/59908) | [Bug] RotaryEmbedding crashes with RuntimeError or SIGFPE (0/0 integer division) on idle DP-Attention ranks under DpPaddingMode.SUM_LEN | 2026-12-20 | 0 |
-| [#59888](https://github.com/sgl-project/sglang/issues/59888) | [Bug] `--speculative-adaptive` + `--speculative-use-rejection-sampling`: server crashes on the first sampled steps=0 round (`ValueError: Rejection sampling requires a target-vocab draft proposal distribution`) | 2026-12-20 | 0 |
-| [#59845](https://github.com/sgl-project/sglang/issues/59845) | [Bug] Non-streaming /v1/messages forwards OpenAI error types (BadRequestError) instead of Anthropic error enum | 2026-12-20 | 0 |
-| [#59766](https://github.com/sgl-project/sglang/issues/59766) | [Bug] BaseFormatDetector streaming re-parses the whole buffer per chunk: qwen, llama3, mistral and trinity take ~9 s for a 16 KB tool argument | 2026-12-19 | 0 |
-| [#59681](https://github.com/sgl-project/sglang/issues/59681) | [Bug] Chat Completions web search cites the wrong page when a URL contains an apostrophe | 2026-12-19 | 0 |
-| [#59668](https://github.com/sgl-project/sglang/issues/59668) | [Bug] server_traffic treats the sglext_ids SSE event name as JSON and fails warmup | 2026-12-19 | 0 |
-| [#59511](https://github.com/sgl-project/sglang/issues/59511) | [Bug] Post-capture KV sizing reserves nothing for the sampler (`prewarm_sampling()` returns 0 bytes on main); a PD decode worker runs out of memory in `sampling_from_probs_torch` at 462 to 512 sampled rows | 2026-12-18 | 0 |
-| [#59464](https://github.com/sgl-project/sglang/issues/59464) | [Bug] TransformersForSequenceClassification silently drops score/classifier weights and returns L2-normalized embeddings instead of classification logits | 2026-12-18 | 0 |
-| [#59442](https://github.com/sgl-project/sglang/issues/59442) | [Bug] shortest-prefill-first starves long uncached prompts under sustained load (aging is off by default) | 2026-12-18 | 2 |
-| [#59309](https://github.com/sgl-project/sglang/issues/59309) | [Bug] _patch_text_config does not propagate top-level tie_word_embeddings=False under transformers v5, causing Transformers backend (CausalMixin) to tie lm_head to embed_tokens | 2026-12-18 | 1 |
-| [#59301](https://github.com/sgl-project/sglang/issues/59301) | [Bug] check_env omits the NVIDIA driver without CUDA_HOME and can hang or fail on nvidia-smi timeout | 2026-12-18 | 0 |
-| [#59300](https://github.com/sgl-project/sglang/issues/59300) | [Bug] PD disaggregation: decode accepts KV from a prefill serving another revision of the same model | 2026-12-18 | 0 |
-| [#59224](https://github.com/sgl-project/sglang/issues/59224) | [Bug] LoRA fails on text-only Qwen3.5 checkpoints (Qwen3_5ForCausalLM): get_hidden_dim not implemented for in_proj_qkvz | 2026-12-18 | 0 |
-| [#59181](https://github.com/sgl-project/sglang/issues/59181) | [Bug] [Spec] MHA DFlashDraftKVRing is disabled under DP attention (--attn-dp-size > 1) | 2026-12-17 | 0 |
-| [#59090](https://github.com/sgl-project/sglang/issues/59090) | [Bug] Qwen3CoderDetector: streaming JSON corruption & structural tag issues on zero-arg / non-strict tools | 2026-12-17 | 0 |
-| [#59079](https://github.com/sgl-project/sglang/issues/59079) | [Bug] GigaChat3 tool-call parser drops calls or leaks raw markup into content | 2026-12-17 | 0 |
-| [#59006](https://github.com/sgl-project/sglang/issues/59006) | [Bug] mamba selective_state_update raises AttributeError on default out=None and Mamba-2 dt_bias=None | 2026-12-17 | 1 |
-| [#58957](https://github.com/sgl-project/sglang/issues/58957) | [Bug] Under `--schedule-policy fcfs` (default), a retracted request is re-queued at the back, behind every request that arrived after it | 2026-12-17 | 1 |
-| [#58954](https://github.com/sgl-project/sglang/issues/58954) | [Bug] Decode aborts the older request with HTTP 500 "Out of memory even after retracting all other requests" while a parked chunked prefill holds the KV; default flags | 2026-12-17 | 2 |
-| [#58952](https://github.com/sgl-project/sglang/issues/58952) | [Bug] An explicit `max_new_tokens` that fits the KV pool is still lowered by `page_size + 1` without notice (`finish_reason: length`) | 2026-12-17 | 0 |
-| [#58951](https://github.com/sgl-project/sglang/issues/58951) | [Bug] An `ignore_eos` request at the largest `max_new_tokens` the server accepts is never scheduled on an idle server, and blocks the queue (regression from #56979) | 2026-12-17 | 1 |
-| [#58834](https://github.com/sgl-project/sglang/issues/58834) | [Bug] PD decode reuses less of the KV cache after a window hole | 2026-12-16 | 3 |
-| [#58771](https://github.com/sgl-project/sglang/issues/58771) | [Bug] [InferHunt] `PythonicDetector._find_matching_bracket` ignores string literals and escapes, truncating or stalling streaming tool calls with `[` or `]` inside string arguments | 2026-12-16 | 0 |
-| [#58770](https://github.com/sgl-project/sglang/issues/58770) | [Bug] [InferHunt] `chat_parsing/response_parser._coerce` silently rounds >2^53 whole-number decimals (e.g. `9007199254740993.0` -> `9007199254740992`) for `integer` schemas | 2026-12-16 | 1 |
-| [#58769](https://github.com/sgl-project/sglang/issues/58769) | [Bug] [InferHunt] `BaseFormatDetector.parse_streaming_increment` permanently wedges on zero-argument tool calls omitting `arguments`, dropping subsequent parallel calls | 2026-12-16 | 0 |
-| [#58768](https://github.com/sgl-project/sglang/issues/58768) | [Bug] [InferHunt] `tool_server.trim_schema` raises `KeyError('type')` on optional nested Pydantic models (`anyOf` containing `$ref`), crashing MCP server startup | 2026-12-16 | 0 |
-| [#58766](https://github.com/sgl-project/sglang/issues/58766) | [Bug] [InferHunt] `Req._check_str_based_finish` picks stop strings by config order rather than earliest position during multi-token speculative decoding steps | 2026-12-16 | 0 |
-| [#58765](https://github.com/sgl-project/sglang/issues/58765) | [Bug] [InferHunt] `FanOutCommunicator.queueing_call` lets late replies from a cancelled call complete the next queued control-plane RPC with stale results | 2026-12-16 | 1 |
-| [#58762](https://github.com/sgl-project/sglang/issues/58762) | [Bug] disaggregation: MLATokenToKVPoolFP4 registers 2x KV stride, omits kv_scale_buffer, and bypasses reject_untransferred_kv_scales (follow-up to #55381) | 2026-12-16 | 0 |
-| [#58599](https://github.com/sgl-project/sglang/issues/58599) | [Bug] Retraction and eviction counters are missing from /metrics until the first event | 2026-12-16 | 3 |
-| [#58576](https://github.com/sgl-project/sglang/issues/58576) | [Bug] [Spec] DFLASH --speculative-draft-window-size disables DFlashDraftKVRing and allocates a full target-sized draft KV pool | 2026-12-16 | 0 |
-| [#58537](https://github.com/sgl-project/sglang/issues/58537) | [Bug] /v1/decisions and /v1/systemone refuse every Qwen4-35B-A3B request since #55683 | 2026-12-15 | 0 |
-| [#58463](https://github.com/sgl-project/sglang/issues/58463) | [Bug] A completed stream can abort the next request that reuses its RID | 2026-12-15 | 0 |
-| [#58450](https://github.com/sgl-project/sglang/issues/58450) | [Bug] UnifiedRadixCache.release_host_resources() destroys host pools without waiting for _fenced_write_acks | 2026-12-15 | 1 |
-| [#58335](https://github.com/sgl-project/sglang/issues/58335) | [Bug] PP: scheduler watchdog kills the server when a later stage waits on upstream past the timeout | 2026-12-15 | 1 |
-| [#58293](https://github.com/sgl-project/sglang/issues/58293) | [Bug] ShardedStateLoader silently half-loads tensors smaller than the target parameter (wrong TP layout / truncated shard) | 2026-12-15 | 0 |
-| [#58255](https://github.com/sgl-project/sglang/issues/58255) | [Bug] Rust processor loses integer precision in tool JSON schemas before tool call parsing | 2026-12-15 | 0 |
-| [#58229](https://github.com/sgl-project/sglang/issues/58229) | [Bug] Agentic trace replay reads prompt_tokens from a skipped leading turn | 2026-12-15 | 0 |
-| [#58221](https://github.com/sgl-project/sglang/issues/58221) | [Bug] LoRA adapter weights keep adapter_model.safetensors memory-mapped after loading | 2026-12-15 | 1 |
-| [#58194](https://github.com/sgl-project/sglang/issues/58194) | [Bug] Non-streaming request keeps the start of a stop string when the stop string spans the 50-token flush boundary | 2026-12-15 | 1 |
-| [#58040](https://github.com/sgl-project/sglang/issues/58040) | [Bug] Cumulative streaming sampling masks and logprobs grow after their response frame is selected | 2026-12-14 | 0 |
-| [#58035](https://github.com/sgl-project/sglang/issues/58035) | [Bug] P/D handshake accepts incompatible FP16/BF16 KV because both roles advertise auto | 2026-12-14 | 0 |
-| [#57979](https://github.com/sgl-project/sglang/issues/57979) | [Bug] Radix Cache can return stale expert IDs for a recomputed prompt token | 2026-12-14 | 0 |
-| [#57924](https://github.com/sgl-project/sglang/issues/57924) | [Bug] Pi0.5 requires access to the gated google/paligemma-3b-pt-224 tokenizer even when requests carry tokens | 2026-12-14 | 0 |
-| [#57923](https://github.com/sgl-project/sglang/issues/57923) | [Bug] Pi0.5 bench_pi05_openpi.py --sglang-api python fails: config namespace 'parallel' not published | 2026-12-14 | 0 |
-| [#57895](https://github.com/sgl-project/sglang/issues/57895) | [Bug] qwen4: a <tool_call> the model quotes as text (answer, written file) is returned as a real tool call | 2026-12-14 | 0 |
-| [#57888](https://github.com/sgl-project/sglang/issues/57888) | [Bug] Packed precomputed image rows remain bundled after spatial merging | 2026-12-14 | 0 |
-| [#57877](https://github.com/sgl-project/sglang/issues/57877) | [Bug] prefill_attention.py: signed int32 offset overflow in context_attention_fwd on interleaved QKV tensors (>= 2^31) | 2026-12-14 | 0 |
-| [#57838](https://github.com/sgl-project/sglang/issues/57838) | [Bug] qwen4-exp: leftover FP8 ngram_embedding.weight_scale silently scales a BF16 PLE table | 2026-12-14 | 0 |
-| [#57813](https://github.com/sgl-project/sglang/issues/57813) | [Bug] MistralDetector silently drops the second tool call in parallel [TOOL_CALLS] arrays during streaming | 2026-12-13 | 1 |
-| [#57812](https://github.com/sgl-project/sglang/issues/57812) | [Bug] HermesDetector scales superlinearly O(n^2) during streaming (1.66s for an 8 KB tool argument) | 2026-12-13 | 0 |
-| [#57740](https://github.com/sgl-project/sglang/issues/57740) | [Bug] speculative/dflash_candidates: duplicate candidate IDs on -inf rows, non-pow2 TP compile crash, ignored strides (132 memcheck OOB reads), gridDim.y > 65535 crash, and int32 overflow | 2026-12-13 | 0 |
-| [#57730](https://github.com/sgl-project/sglang/issues/57730) | [Bug] dsv4_request_window_copy: aliased overlapping copy CTA data race, negative-slot OOB read/write, ignored commit strides, and missing validation | 2026-12-13 | 0 |
-| [#57711](https://github.com/sgl-project/sglang/issues/57711) | EOL/unsupported dependency pins (found with eolaudit) | 2026-12-13 | 0 |
-| [#57699](https://github.com/sgl-project/sglang/issues/57699) | [Bug] row_parallel_weight_loader silently drops rows beyond tp_size × shard size | 2026-12-13 | 3 |
-| [#57683](https://github.com/sgl-project/sglang/issues/57683) | [Bug] transformers: sglang_flash_attention_forward returns flattened 2D tensor without head dimension | 2026-12-13 | 0 |
-| [#57661](https://github.com/sgl-project/sglang/issues/57661) | [Bug] interns1 tool parser misses every Intern-S1 tool call: start markers have no space | 2026-12-13 | 0 |
-| [#57657](https://github.com/sgl-project/sglang/issues/57657) | [Bug] minimax-m3 tool parser streams an empty array parameter as {} instead of [] | 2026-12-13 | 0 |
-| [#57656](https://github.com/sgl-project/sglang/issues/57656) | [Bug] Apertus-2509 tool calls are lost: <\|tools_suffix\|> is an EOS token and gets trimmed | 2026-12-13 | 0 |
-| [#57645](https://github.com/sgl-project/sglang/issues/57645) | [Bug] `--lora-drain-wait-threshold` with `--pp-size > 1`: pipeline stages make different drain decisions and the server exits with a shape error | 2026-12-13 | 0 |
-| [#57644](https://github.com/sgl-project/sglang/issues/57644) | [Bug] Native sessions with `--dp-size > 1`: streaming-session turns are answered from partial history, non-streaming follow-ups fail with "Invalid request session id" | 2026-12-13 | 1 |
-| [#57643](https://github.com/sgl-project/sglang/issues/57643) | [Bug] `min_tokens` / `min_new_tokens` combined with structured output fails with HTTP 500 once the grammar completes early | 2026-12-13 | 1 |
-| [#57641](https://github.com/sgl-project/sglang/issues/57641) | [Bug] `--enable-lora-overlap-loading`: a `--pp-size 2` server exits and a `--tp-size 2` server hangs | 2026-12-13 | 2 |
-| [#57615](https://github.com/sgl-project/sglang/issues/57615) | [Bug] [InferHunt] Automatic parser detection fails on dictionary-valued Hugging Face chat templates | 2026-12-13 | 0 |
-| [#57614](https://github.com/sgl-project/sglang/issues/57614) | [Bug] [InferHunt] ResponseParser prematurely commits shorter overlapping delimiters across streaming chunks | 2026-12-13 | 1 |
-| [#57613](https://github.com/sgl-project/sglang/issues/57613) | [Bug] [InferHunt] MiniMax M3 streaming converts JSON null to a string for nullable string parameters | 2026-12-13 | 0 |
-| [#57611](https://github.com/sgl-project/sglang/issues/57611) | [Bug] [InferHunt] Cohere Command 4 non-streaming parser silently drops subsequent action blocks | 2026-12-13 | 1 |
-| [#57610](https://github.com/sgl-project/sglang/issues/57610) | [Bug] [InferHunt] MiniMax M3 streaming parser corrupts nested tool arguments with repeated tag names | 2026-12-13 | 0 |
-| [#57609](https://github.com/sgl-project/sglang/issues/57609) | [Bug] [InferHunt] Harmony streaming emits analysis-channel tool arguments as reasoning before the call terminator | 2026-12-13 | 0 |
-| [#57607](https://github.com/sgl-project/sglang/issues/57607) | [Bug] [InferHunt] MinimaxM2Detector converts non-null tool arguments to null for nullable schemas | 2026-12-13 | 0 |
-| [#57606](https://github.com/sgl-project/sglang/issues/57606) | [Bug] [InferHunt] Harmony parser drops tool calls when JSON arguments contain an unmatched literal `<\|` | 2026-12-13 | 0 |
-| [#57563](https://github.com/sgl-project/sglang/issues/57563) | [Bug] mamba: no_buffer + --strip-thinking-cache donates post-generation recurrent state under truncated prompt key | 2026-12-12 | 0 |
-| [#57538](https://github.com/sgl-project/sglang/issues/57538) | [Bug] Rust OpenAI path ignores stream_options.include_usage=false when --stream-response-default-include-usage is on | 2026-12-12 | 0 |
-| [#57444](https://github.com/sgl-project/sglang/issues/57444) | [Bug] A duplicate tensor across shards is resolved silently, and the copy that wins is not the one in weight_map | 2026-12-12 | 3 |
-| [#57441](https://github.com/sgl-project/sglang/issues/57441) | [Bug] --json-model-override-args with a nested sub-config crashes boot on checkpoints that lack that sub-config (standalone DFlash/EAGLE draft + text_config) | 2026-12-12 | 0 |
-| [#57360](https://github.com/sgl-project/sglang/issues/57360) | [Bug] $ref-typed tool parameters are returned as JSON strings by qwen3_coder and granite detectors | 2026-12-11 | 0 |
-| [#57356](https://github.com/sgl-project/sglang/issues/57356) | [Bug] MistralDetector drops every tool call from tekken models that emit "[TOOL_CALLS][" with no space | 2026-12-11 | 0 |
-| [#57308](https://github.com/sgl-project/sglang/issues/57308) | [Bug] qwen_vl: literal <\|vision_start\|><\|image_pad\|><\|vision_end\|> in message text is counted as an image placeholder | 2026-12-11 | 1 |
-| [#57286](https://github.com/sgl-project/sglang/issues/57286) | [Bug] Qwen4-Exp PLE short_conv/ngram side-state pools are allocated but never priced into the per-request Mamba budget | 2026-12-11 | 0 |
-| [#57233](https://github.com/sgl-project/sglang/issues/57233) | [Bug] [InferHunt] DeepSeekV32/V41Detector detect_and_parse silently drops valid tool call when argument contains literal closing DSML block tag | 2026-12-11 | 0 |
-| [#57232](https://github.com/sgl-project/sglang/issues/57232) | [Bug] [InferHunt] MuseGlimmerDetector silently drops leading prose in non-streaming when unframed text starts with to=... and contains <\|message\|> | 2026-12-11 | 0 |
-| [#57231](https://github.com/sgl-project/sglang/issues/57231) | [Bug] [InferHunt] Qwen4Detector prematurely closes tool call on mid-line </function>\\n</tool_call> inside parameter value | 2026-12-11 | 0 |
-| [#57212](https://github.com/sgl-project/sglang/issues/57212) | [Bug] Decode requests can block later requests after a KV transfer stalls | 2026-12-11 | 0 |
-| [#57111](https://github.com/sgl-project/sglang/issues/57111) | [Bug] --mamba-radix-cache-strategy no_buffer with --decode-context-parallel-size 2 crashes every scheduler after start-up (MambaComponent asserts page_size=1, gets the DCP-widened 2) | 2026-12-10 | 0 |
-| [#57079](https://github.com/sgl-project/sglang/issues/57079) | [Bug] base64 logprob, sampling-mask and routed-experts fields are host-endian, garbled on big-endian hosts | 2026-12-10 | 0 |
-| [#57059](https://github.com/sgl-project/sglang/issues/57059) | [Bug] Scheduler dies with AssertionError in add_input_logprob_return_values (len(input_token_logprobs_val) != relevant_tokens_len) when an echo+logprobs completion runs in a busy chunked-prefill batch (Qwen3.5-4B) | 2026-12-10 | 9 |
-| [#57015](https://github.com/sgl-project/sglang/issues/57015) | [Bug] state_capturer: BaseTopkCapturer and TopkCaptureOutput crash when host_cache or device_cache is disabled | 2026-12-10 | 2 |
-| [#56990](https://github.com/sgl-project/sglang/issues/56990) | [Bug] DSpark: a prefill that fits in free request slots can wait for the decode batch to drain | 2026-12-10 | 0 |
-| [#56988](https://github.com/sgl-project/sglang/issues/56988) | [Bug] dp: Server stops dispatching after a DP rank fails with --load-balance-method total_requests/total_tokens | 2026-12-10 | 0 |
-| [#56940](https://github.com/sgl-project/sglang/issues/56940) | [Bug] /v1/responses streaming returns an extra whitespace-only assistant message before tool calls | 2026-12-10 | 1 |
-| [#56820](https://github.com/sgl-project/sglang/issues/56820) | [Bug] --prefill-decode-interval-min-bs checked per-rank under DP attention causes cluster-wide ITL collapse | 2026-12-09 | 1 |
-| [#56819](https://github.com/sgl-project/sglang/issues/56819) | [Bug] PrefillDelayer legacy mode delays peer DP ranks and local tail budget during mandatory mid-chunk extend passes | 2026-12-09 | 0 |
-| [#56747](https://github.com/sgl-project/sglang/issues/56747) | [Bug] Qwen3.6-35B-A3B, TP4 + `--ep-size 4` + `--enable-torch-compile`: greedy answers turn to garbage after the first token whenever decode runs at batch size 1 | 2026-12-09 | 2 |
-| [#56700](https://github.com/sgl-project/sglang/issues/56700) | [Bug] nightly-cu134 does not get published for 6 days, as ARM build job fails | 2026-12-09 | 1 |
-| [#56645](https://github.com/sgl-project/sglang/issues/56645) | [Bug] Continuing Mamba chunked prefills lose page alignment under tight KV budgets, misaligning radix state checkpoints | 2026-12-09 | 1 |
-| [#56642](https://github.com/sgl-project/sglang/issues/56642) | [Bug] One TP rank silently slows a whole DSA server ~20x for hours: the MQA-logits budget ignores the PyTorch allocator cache | 2026-12-09 | 2 |
-| [#56586](https://github.com/sgl-project/sglang/issues/56586) | [Bug] Mixtral: MixtralAttention ignores config.head_dim | 2026-12-09 | 0 |
-| [#56575](https://github.com/sgl-project/sglang/issues/56575) | [Bug] HiCache storage keys omit the model revision, so a server loads KV pages computed by a different checkpoint of the same model | 2026-12-09 | 0 |
-| [#56528](https://github.com/sgl-project/sglang/issues/56528) | [Bug] PD accepts a decode with a different --mamba-ssm-dtype of the same width | 2026-12-09 | 1 |
-| [#56527](https://github.com/sgl-project/sglang/issues/56527) | [Bug] Unified-memory PD with a different decode attention TP reports success without writing KV | 2026-12-09 | 4 |
-| [#56396](https://github.com/sgl-project/sglang/issues/56396) | [Bug] linker: prefetch mode evicts read-back KV before its request is scheduled | 2026-12-08 | 3 |
-| [#56363](https://github.com/sgl-project/sglang/issues/56363) | [Bug] _fix_v5_tokenizer_components overwrites explicit normalizer kwargs (e.g. do_lower_case=True) | 2026-12-08 | 1 |
-| [#56330](https://github.com/sgl-project/sglang/issues/56330) | [Bug] qwen4: Qwen4ReasoningDetector ends reasoning at a spelled </think>; Qwen4 spells it with ordinary tokens, so token-id matching fixes it | 2026-12-08 | 1 |
-| [#56261](https://github.com/sgl-project/sglang/issues/56261) | [Bug] `lilicorr_topk_lse`: `-3e38` fill and unguarded `-inf` reductions produce `NaN` LSE, duplicate top-k IDs, and out-of-vocab IDs (`>= V`) | 2026-12-08 | 0 |
-| [#56197](https://github.com/sgl-project/sglang/issues/56197) | [Bug] fp4_mx_block16 KV cache loses exact recall at 32k context | 2026-12-08 | 4 |
-| [#56049](https://github.com/sgl-project/sglang/issues/56049) | [Bug] qsa: Qwen4 streaming session hits the `prefix_lens % ratio == 0` device-side assert and the server exits | 2026-12-07 | 0 |
-| [#56048](https://github.com/sgl-project/sglang/issues/56048) | [Bug] --offload-group-size (OffloaderV2) fails with TypeError for models without a submodule_accessor, e.g. Qwen2 | 2026-12-07 | 0 |
-| [#55941](https://github.com/sgl-project/sglang/issues/55941) | [Bug] LFM2 non-streaming tool-call parsing drops text between and after tool calls | 2026-12-07 | 0 |
-| [#55882](https://github.com/sgl-project/sglang/issues/55882) | [Bug] Model loads successfully when the checkpoint is missing tensors | 2026-12-07 | 4 |
-| [#55833](https://github.com/sgl-project/sglang/issues/55833) | [Bug] minimax-m3 tool parser returns the whole tool call as text when the model misnames a closing tag | 2026-12-06 | 1 |
-| [#55813](https://github.com/sgl-project/sglang/issues/55813) | [Bug] QSA block selection is not run-to-run deterministic: JIT fast_topk returns indices in atomic order and breaks k-th ties by arrival | 2026-12-06 | 1 |
-| [#55810](https://github.com/sgl-project/sglang/issues/55810) | [Bug] `release_memory_occupation` / `resume_memory_occupation` only stashes `tp_worker` static buffers, leaving `draft_worker` buffers zeroed | 2026-12-06 | 2 |
-| [#55772](https://github.com/sgl-project/sglang/issues/55772) | [Bug] Qwen4 (qwen4_exp): QSA prefix_lens % 4 == 0 assert triggered under ForwardMode.MIXED (--enable-mixed-chunk) | 2026-12-06 | 0 |
-| [#55761](https://github.com/sgl-project/sglang/issues/55761) | [Bug] Audio parts sent to a multimodal model without audio input are silently dropped (HTTP 200, no audio features) | 2026-12-06 | 4 |
-| [#55739](https://github.com/sgl-project/sglang/issues/55739) | [Bug] Qwen4 (`qwen4` branch): `--kv-cache-dtype nvfp4` crashes at startup with `KeyError: 'float4_e2m1fn_x2'` instead of an argument error | 2026-12-06 | 1 |
-| [#55707](https://github.com/sgl-project/sglang/issues/55707) | [Bug] tool_choice="required" drops legacy "definitions", so tools using "#/definitions/..." refs fail grammar compilation | 2026-12-06 | 3 |
-| [#55609](https://github.com/sgl-project/sglang/issues/55609) | [Bug] dsv41: Engram host-table page-cache drop takes 5-19 min when several ranks start on one node | 2026-12-05 | 0 |
-| [#55493](https://github.com/sgl-project/sglang/issues/55493) | [Bug] Qwen3 parses literal thinking tags when thinking is explicitly disabled | 2026-12-05 | 1 |
-| [#55490](https://github.com/sgl-project/sglang/issues/55490) | [Bug] Qwen4: every image-bearing request logs the decode+retokenize fallback — Qwen4VLProcessor has no _get_num_multimodal_tokens | 2026-12-05 | 4 |
-| [#55479](https://github.com/sgl-project/sglang/issues/55479) | [Bug] Qwen3-MoE loader silently skips fused-expert checkpoints (transformers 5 layout) and runs with uninitialised experts | 2026-12-05 | 1 |
-| [#55413](https://github.com/sgl-project/sglang/issues/55413) | [Bug] Leaving RadixCache and chunked prefill enabled by default causes severe distortion on bidirectional encoder and CLIP models | 2026-12-04 | 0 |
-| [#55360](https://github.com/sgl-project/sglang/issues/55360) | [Bug] quantization/gguf: missing weight-type and byte-length validation in GGUFLinearMethod, GGUFMoEMethod, and dequantize_gguf_weight | 2026-12-04 | 2 |
-| [#55267](https://github.com/sgl-project/sglang/issues/55267) | [Bug] Multimodal preprocessing blocks TokenizerManager event loop when mm_processor_worker_num=1 | 2026-12-04 | 0 |
-| [#55262](https://github.com/sgl-project/sglang/issues/55262) | [Bug] metrics: token_usage on hybrid SSM models tracks the Mamba pool, but its description does not say so | 2026-12-04 | 0 |
-| [#55113](https://github.com/sgl-project/sglang/issues/55113) | [Bug] minimax-m3 tool parser: Optional[int] arguments come back as strings, and non-streaming strips trailing newlines from string values | 2026-12-03 | 0 |
-| [#54972](https://github.com/sgl-project/sglang/issues/54972) | [Bug] DeepSeek-V4 HiSparse rejects valid decode page allocations when C4 is full | 2026-12-03 | 0 |
-| [#54926](https://github.com/sgl-project/sglang/issues/54926) | [Bug] Streaming with stop_regex emits part of the stop sequence before the match completes | 2026-12-03 | 0 |
-| [#54900](https://github.com/sgl-project/sglang/issues/54900) | [Bug] Xing4_0 drops JSON tool calls when argument text contains <param_key> | 2026-12-03 | 0 |
-| [#54818](https://github.com/sgl-project/sglang/issues/54818) | [Bug] float16 hybrid (mamba/GDN) models crash at the first prefill: conv-state pool is always bfloat16 | 2026-12-02 | 0 |
-| [#54801](https://github.com/sgl-project/sglang/issues/54801) | [Bug] Pi0.5 LIBERO: server runs chunk_size 50 from lerobot/pi05_libero_base, openpi's pi05_libero uses action_horizon 10 | 2026-12-02 | 0 |
-| [#54781](https://github.com/sgl-project/sglang/issues/54781) | [Bug] /v1/responses preprocessing errors end with a literal "None" | 2026-12-02 | 0 |
-| [#54778](https://github.com/sgl-project/sglang/issues/54778) | [Bug] gpt-oss reasoning parser ignores stream_reasoning=False | 2026-12-02 | 0 |
-| [#54775](https://github.com/sgl-project/sglang/issues/54775) | [Bug] /separate_reasoning returns 500 for an unknown reasoning_parser | 2026-12-02 | 0 |
-| [#54753](https://github.com/sgl-project/sglang/issues/54753) | [Bug] Kimi-K3.1-Pro: `reasoning_effort="medium"` returns HTTP 500 (encoder AssertionError) | 2026-12-02 | 0 |
-| [#54740](https://github.com/sgl-project/sglang/issues/54740) | [Bug] DeepSeek-V4/V4.1: `chat_template_kwargs.enable_thinking` / `thinking_mode` are ignored | 2026-12-02 | 0 |
-| [#54723](https://github.com/sgl-project/sglang/issues/54723) | [Bug] PyTorch top-p cutoff drops/keeps boundary tokens inconsistently with preceding CDF (sampler.py / uno_utils.py) | 2026-12-02 | 0 |
-| [#54694](https://github.com/sgl-project/sglang/issues/54694) | [Bug] Kimi-K3 strict tool calls: string arguments with minLength/maxLength can contain <\|close\|>, so the <\|close\|>tools<\|sep\|> stop truncates the call | 2026-12-02 | 2 |
-| [#54626](https://github.com/sgl-project/sglang/issues/54626) | [Bug] With --allow-auto-truncate, an over-long multi-item /v1/score request crashes the server | 2026-12-02 | 1 |
-| [#54519](https://github.com/sgl-project/sglang/issues/54519) | [Bug] GDN ReplaySSM can omit accepted recurrent updates when adaptive verify widens | 2026-12-01 | 0 |
-| [#54358](https://github.com/sgl-project/sglang/issues/54358) | [Bug] gemma4 reasoning parser: with `enable_thinking: true`, a reply that never opens `<\|channel>` is returned whole as `reasoning_content` (empty `content`, tool call not parsed) | 2026-12-01 | 2 |
-| [#54161](https://github.com/sgl-project/sglang/issues/54161) | [Bug] Device memory outside the KV/mamba pool grows monotonically on a hybrid Mamba/GDN embedding server (v0.5.23); only a restart reclaims it | 2026-11-30 | 4 |
-| [#54114](https://github.com/sgl-project/sglang/issues/54114) | [Bug] Kimi-K3: images in tool results are bound to the wrong tool call when results arrive out of call order | 2026-11-30 | 2 |
-| [#54085](https://github.com/sgl-project/sglang/issues/54085) | [Bug] HiSparse + DeepSeek-V4 produces wrong results and illegal memory access in sparse prefill | 2026-11-30 | 0 |
-| [#54042](https://github.com/sgl-project/sglang/issues/54042) | [Bug] `Pi05SegmentSchedulerMixin._get_next_pi05_segment_batch` crashes with `TypeError` on DP replicas >= 1 (`rank == 0` checks global rank instead of `tp_group.ranks[0]`) | 2026-11-30 | 1 |
-| [#53934](https://github.com/sgl-project/sglang/issues/53934) | [Bug] --enable-return-routed-experts on ERNIE-4.5-VL: startup crash (config has `moe_k`, not `num_experts_per_tok`) and misplaced rows for mixed text/image batches | 2026-11-29 | 3 |
-| [#53918](https://github.com/sgl-project/sglang/issues/53918) | [Bug] Native multimodal /generate batch occasionally returns another image’s description under the correct request ID | 2026-11-29 | 2 |
-| [#53767](https://github.com/sgl-project/sglang/issues/53767) | [Bug] Hopper tiny BF16 GEMV accepts contiguous views with misaligned data pointers | 2026-11-28 | 1 |
-| [#53766](https://github.com/sgl-project/sglang/issues/53766) | [Bug] With --completion-template, /v1/completions requests without suffix get the literal text "None" inserted into the prompt | 2026-11-28 | 4 |
-| [#53741](https://github.com/sgl-project/sglang/issues/53741) | [Bug] Gemma 4 Unified fails the pipeline-parallel capability check | 2026-11-28 | 1 |
-| [#53568](https://github.com/sgl-project/sglang/issues/53568) | [Bug] two servers on one host with attention DP: derived TCP port blocks overlap, second server dies with ZMQError Address already in use | 2026-11-27 | 0 |
-| [#53567](https://github.com/sgl-project/sglang/issues/53567) | [Bug] attention DP + speculative decoding: a DP rank with zero local tokens enters _forward_prefill_batch and crashes | 2026-11-27 | 0 |
-| [#53352](https://github.com/sgl-project/sglang/issues/53352) | [Bug] SIGQUIT handler logs from signal context; `RuntimeError: reentrant call inside <_io.BufferedWriter name='<stderr>'>` hides the child's real error | 2026-11-26 | 0 |
-| [#53319](https://github.com/sgl-project/sglang/issues/53319) | [Bug] Qwen3 embedding pooling indexes global token positions in a sequence-parallel shard | 2026-11-26 | 0 |
-| [#53309](https://github.com/sgl-project/sglang/issues/53309) | [Bug] TP startup hangs when same-host Pods share /dev/shm | 2026-11-26 | 3 |
-| [#53154](https://github.com/sgl-project/sglang/issues/53154) | [Bug] Gumbel watermark initialization overflows int32 on multimodal padding IDs | 2026-11-25 | 2 |
-| [#52995](https://github.com/sgl-project/sglang/issues/52995) | [Bug] Out-of-vocab or negative token ids in custom_logit_processor / token_ids_logprobs crash the engine or silently mis-ban tokens | 2026-11-25 | 1 |
-| [#52808](https://github.com/sgl-project/sglang/issues/52808) | [Bug] MegaMoE compares DP-group token counts against per-rank cap under attention DP + SP-MoE | 2026-11-24 | 0 |
-| [#52664](https://github.com/sgl-project/sglang/issues/52664) | [Bug] cache_aware prefix tree ignores cache_salt | 2026-11-23 | 0 |
-| [#52612](https://github.com/sgl-project/sglang/issues/52612) | [Bug] Kimi-K3: a marker quoted in the answer cuts it short or is dropped with --reasoning-parser kimi_k3 | 2026-11-23 | 2 |
-| [#52501](https://github.com/sgl-project/sglang/issues/52501) | [Bug] DeepSeek-V4.1 MegaMoE BCG tail capture calls full_like on absent DP counts | 2026-11-23 | 0 |
-| [#52489](https://github.com/sgl-project/sglang/issues/52489) | [Bug] multimodal_gen: AttributeError: 'DiffusersTI2VPipelineConfig' object has no attribute 'distilled_sigmas' when serving Cosmos3-Edge with --backend diffusers | 2026-11-23 | 0 |
-| [#52483](https://github.com/sgl-project/sglang/issues/52483) | [Bug] --max-running-requests 0 or negative is silently clamped to 1 | 2026-11-23 | 3 |
-| [#52481](https://github.com/sgl-project/sglang/issues/52481) | [Bug] Negative --priority-scheduling-preemption-threshold livelocks same-priority requests | 2026-11-23 | 0 |
-| [#52456](https://github.com/sgl-project/sglang/issues/52456) | [Bug] Humming does not apply checkpoint exclusions to fused layers | 2026-11-23 | 0 |
-| [#52423](https://github.com/sgl-project/sglang/issues/52423) | [Bug] radix_eviction_policy=priority ignores --schedule-low-priority-values-first, evicting highest-priority prefixes first | 2026-11-23 | 4 |
-| [#52408](https://github.com/sgl-project/sglang/issues/52408) | [Fix] sse: Drop the complete remainder of oversized physical lines | 2026-11-22 | 0 |
-| [#52345](https://github.com/sgl-project/sglang/issues/52345) | [Bug] Unbounded `instances` list in `POST /vertex_generate` causes ZMQ REQ socket / file-descriptor exhaustion (`Too many open files`) and service degradation | 2026-11-22 | 3 |
-| [#52091](https://github.com/sgl-project/sglang/issues/52091) | SGLang: /get_weights_by_name materializes the full weight tensor before truncation, enabling memory exhaustion from a single request | 2026-11-21 | 0 |
-| [#52090](https://github.com/sgl-project/sglang/issues/52090) | SGLang: /parse_function_call triggers catastrophic regex backtracking in tool call detectors, blocking the event loop from a single request | 2026-11-21 | 5 |
-| [#52041](https://github.com/sgl-project/sglang/issues/52041) | SGLang: stop_regex passes validation but a 24-byte pattern causes MemoryError that escapes the safety net and kills the scheduler | 2026-11-21 | 2 |
-| [#52040](https://github.com/sgl-project/sglang/issues/52040) | SGLang: multimodal chunking parameters have no upper bound, enabling CPU and memory exhaustion from a single request | 2026-11-21 | 0 |
-| [#52031](https://github.com/sgl-project/sglang/issues/52031) | [Bug] update_weights_from_disk: the rollback after a failed load reloads the new checkpoint, not the original | 2026-11-21 | 0 |
-| [#51902](https://github.com/sgl-project/sglang/issues/51902) | [Bug] Hybrid models: no fork-point Mamba checkpoint when the fork lies in a prefill chunk that starts off the 64-token grid, so later siblings restore 0 | 2026-11-20 | 1 |
-| [#51837](https://github.com/sgl-project/sglang/issues/51837) | SGLang: multimodal requests accept unvalidated local file paths, enabling server-side arbitrary file reads | 2026-11-20 | 0 |
-| [#51836](https://github.com/sgl-project/sglang/issues/51836) | SGLang: /slow_down accepts an unbounded sleep value without authentication, stalling every subsequent inference | 2026-11-20 | 0 |
-| [#51835](https://github.com/sgl-project/sglang/issues/51835) | SGLang: max_new_tokens and n have no server-side upper bounds, so one request can monopolize the scheduler | 2026-11-20 | 3 |
-| [#51834](https://github.com/sgl-project/sglang/issues/51834) | SGLang: stop_regex is evaluated on the scheduler thread, so a crafted regex blocks all decoding for minutes | 2026-11-20 | 2 |
-| [#51833](https://github.com/sgl-project/sglang/issues/51833) | SGLang: structured output parameters are compiled without length or complexity limits, enabling denial of service | 2026-11-20 | 0 |
-| [#51832](https://github.com/sgl-project/sglang/issues/51832) | SGLang: /configure_logging dump folder is not validated, enabling arbitrary-path file writes | 2026-11-20 | 1 |
-| [#51827](https://github.com/sgl-project/sglang/issues/51827) | [Bug] GLM-5.3-Flash PD decode with MTP and attention TP > 1 fails the PD warmup: `assert seq_lens.shape[0] >= batch` in the DSA kpool indexer | 2026-11-20 | 0 |
-| [#51699](https://github.com/sgl-project/sglang/issues/51699) | [Bug] Sleep mode does not restore plain tensor attributes: only parameters and buffers survive release/resume | 2026-11-20 | 0 |
-| [#51430](https://github.com/sgl-project/sglang/issues/51430) | [Bug] Chunked weight updates can lose cross-tensor loader state and commit partial updates | 2026-11-19 | 3 |
-| [#51308](https://github.com/sgl-project/sglang/issues/51308) | [Bug] detokenizer: a token-id prompt that ends mid-character drops generated characters with byte-fallback tokenizers (Gemma-4) | 2026-11-18 | 0 |
-| [#51275](https://github.com/sgl-project/sglang/issues/51275) | [Bug] dsv41: Candidate graph variants can differ across attention-DP ranks (decode and DSpark verify) | 2026-11-18 | 3 |
-| [#51223](https://github.com/sgl-project/sglang/issues/51223) | [Bug] /v1/responses subtracts 2 from max_output_tokens and rejects max_output_tokens=1 | 2026-11-18 | 2 |
-| [#51218](https://github.com/sgl-project/sglang/issues/51218) | [Bug] Legacy HTTP P/D router truncates SSE when a tool argument contains data: [DONE] | 2026-11-18 | 1 |
-| [#51108](https://github.com/sgl-project/sglang/issues/51108) | [Bug] `mamba_chunk_scan_combined` varlen: a non-finite value in one sequence makes the other sequences in the same chunk NaN | 2026-11-18 | 1 |
-| [#51107](https://github.com/sgl-project/sglang/issues/51107) | [Bug] PP speculative decoding: Mamba2, LFM2 and fused Qwen4 short-conv verify write intermediate states to batch rows, but the commit reads `req_pool_indices` rows | 2026-11-18 | 0 |
-| [#51102](https://github.com/sgl-project/sglang/issues/51102) | [Bug] `sigmoid_gate_topk_renorm`: routing weights are NaN when all selected sigmoid scores underflow | 2026-11-18 | 1 |
-| [#51100](https://github.com/sgl-project/sglang/issues/51100) | [Bug] `--lora-use-virtual-experts`: MoE LoRA fails with "arange's range must be a power of 2" for max LoRA rank 12, 24, 40 or 48 | 2026-11-17 | 0 |
-| [#51097](https://github.com/sgl-project/sglang/issues/51097) | [Bug] `launch_reshape_and_cache_flash`: `k_scale` and `v_scale` do not work independently | 2026-11-17 | 3 |
-| [#51095](https://github.com/sgl-project/sglang/issues/51095) | [Bug] `decode_attention_fwd`: MHA decode returns NaN in fp16 when one q*k product exceeds 65504 | 2026-11-17 | 2 |
-| [#51036](https://github.com/sgl-project/sglang/issues/51036) | [Bug] openai: /v1/tokenize returns 500 with --skip-tokenizer-init | 2026-11-17 | 0 |
-| [#51009](https://github.com/sgl-project/sglang/issues/51009) | [Bug] Qwen3.8-Flash-Next QSA: a verify window crossing a 4-token group overwrites the pending index-key ring (MTP 1-3 affected) | 2026-11-17 | 1 |
-| [#50989](https://github.com/sgl-project/sglang/issues/50989) | [Bug] Dockerfile Pillow upgrade allows 13.x despite sglang requiring pillow<13 | 2026-11-17 | 3 |
-| [#50945](https://github.com/sgl-project/sglang/issues/50945) | [Bug] GLM streaming parsing corrupts string argument boundaries | 2026-11-17 | 0 |
-| [#50915](https://github.com/sgl-project/sglang/issues/50915) | [Bug] macOS: --device cpu fails with RuntimeError running 'lscpu' (get_cpu_ids_by_node) | 2026-11-17 | 9 |
-| [#50905](https://github.com/sgl-project/sglang/issues/50905) | [Bug] deps: watchfiles and zstandard missing from non-default pyprojects (other/npu/xpu, watchfiles also cpu) | 2026-11-17 | 0 |
-| [#50879](https://github.com/sgl-project/sglang/issues/50879) | [Bug] /generate rejects "return_hidden_states": "last" since 0.5.22 (0.5.21 accepted it) | 2026-11-17 | 1 |
-| [#50873](https://github.com/sgl-project/sglang/issues/50873) | [Bug] Hybrid models: concurrent requests sharing a prefix lose most prefix-cache reuse at --hybrid-cache-checkpoints-level 2 | 2026-11-17 | 0 |
-| [#50834](https://github.com/sgl-project/sglang/issues/50834) | [Bug] --enable-return-routed-experts crashes on Gemma 4 (capturer reads only num_experts_per_tok) | 2026-11-16 | 2 |
-| [#50833](https://github.com/sgl-project/sglang/issues/50833) | [Bug] Laguna and Step-3.5 load_weights require every expert tensor in one call, so bucketed weight updates fail | 2026-11-16 | 0 |
-| [#50737](https://github.com/sgl-project/sglang/issues/50737) | [Bug] Graceful shutdown: a request that arrives after the SIGTERM drain sent ShutdownReq is never answered, and the server does not exit until that client disconnects | 2026-11-16 | 0 |
-| [#50735](https://github.com/sgl-project/sglang/issues/50735) | [Bug] Streaming output leaks the head of a stop string when the next character is split across tokens | 2026-11-16 | 0 |
-| [#50644](https://github.com/sgl-project/sglang/issues/50644) | [Bug] Stale Tokens Corrupt LongCat N-Gram Embeddings on Slot Reuse | 2026-11-15 | 0 |
-| [#50566](https://github.com/sgl-project/sglang/issues/50566) | [Bug][Humming backend] Tree K-partial reduction reports divergent barriers under synccheck | 2026-11-15 | 0 |
-| [#50521](https://github.com/sgl-project/sglang/issues/50521) | [Bug][Humming] FP16 Stream-K GEMM produces NaNs for an exact-zero result | 2026-11-14 | 2 |
-| [#50516](https://github.com/sgl-project/sglang/issues/50516) | [Bug] Forward the upstream Retry-After header in OpenAI gateway responses | 2026-11-14 | 2 |
-| [#50424](https://github.com/sgl-project/sglang/issues/50424) | [Bug] Native serving benchmark counts a context-length stream error as a successful request | 2026-11-14 | 0 |
-| [#50422](https://github.com/sgl-project/sglang/issues/50422) | [Bug] Spark2.5 rounds large integer tool arguments | 2026-11-14 | 1 |
-| [#50416](https://github.com/sgl-project/sglang/issues/50416) | [Bug] Muse Spark: the hook's `SGLANG_OPT_UNIFIED_CACHE_FREE_OUT_OF_WINDOW_SLOTS=False` default collapses the prefix cache when SWA memory is tight | 2026-11-14 | 0 |
-| [#50395](https://github.com/sgl-project/sglang/issues/50395) | [Bug] NGRAM speculative decoding is not deterministic with --enable-deterministic-inference | 2026-11-13 | 6 |
-| [#50377](https://github.com/sgl-project/sglang/issues/50377) | [Bug]  qwen3_coder / granite_toolcall_parser: NaN/Infinity in array and object parameters give non-JSON arguments, and a set literal raises in streaming | 2026-11-13 | 1 |
-| [#50351](https://github.com/sgl-project/sglang/issues/50351) | [Bug] Download cache paths ignore TMPDIR | 2026-11-13 | 1 |
-| [#50221](https://github.com/sgl-project/sglang/issues/50221) | [Bug] one_batch crashes with --enable-dp-attention: int object has no attribute startswith | 2026-11-13 | 0 |
-| [#50206](https://github.com/sgl-project/sglang/issues/50206) | [Bug] loader: Target GDS option leaks into a different draft loader | 2026-11-13 | 0 |
-| [#50139](https://github.com/sgl-project/sglang/issues/50139) | [Bug] Session turn on a hybrid (Mamba/GDN) model keeps its state slot after admission is refused and later runs on it without a reset | 2026-11-12 | 0 |
-| [#50138](https://github.com/sgl-project/sglang/issues/50138) | [Bug] --enable-deterministic-inference: Mamba-1 logprobs of a request depend on whether it is decoded alone or in a batch | 2026-11-12 | 0 |
-| [#50132](https://github.com/sgl-project/sglang/issues/50132) | [Bug] router: non-idempotent POSTs are replayed after connection close even when the worker may have consumed them | 2026-11-12 | 1 |
-| [#50030](https://github.com/sgl-project/sglang/issues/50030) | [Bug] --enable-hisparse fails at start-up for GLM-5.3-Flash: 'HybridLinearKVPool' object has no attribute 'register_mapping' | 2026-11-12 | 2 |
-| [#49903](https://github.com/sgl-project/sglang/issues/49903) | [Bug] Cross-Client Token Leak in Multi-Tokenizer Mode via Duplicate rid State Merging | 2026-11-11 | 5 |
-| [#49901](https://github.com/sgl-project/sglang/issues/49901) | [Bug] Cross-Tenant MCP Session Reuse via Incomplete Connection Pool Keys | 2026-11-11 | 2 |
-| [#49626](https://github.com/sgl-project/sglang/issues/49626) | [Bug] Cross-Tenant Oracle Leak via NGRAM Speculative Decoding Metrics in SGLang | 2026-11-10 | 0 |
-| [#49624](https://github.com/sgl-project/sglang/issues/49624) | [Bug] SGLang FlexKV Exposes Tenant and LoRA KV Cache Across Namespaces | 2026-11-10 | 1 |
-| [#49550](https://github.com/sgl-project/sglang/issues/49550) | [Bug] /v1/responses: late system/developer messages are moved to the top of the prompt, so the prefix cache misses every turn | 2026-11-10 | 0 |
-| [#49494](https://github.com/sgl-project/sglang/issues/49494) | [Bug] scheduler_0 crashes with exit code -3 (SIGQUIT) during normal decode operation — no Python exception logged, likely C++ layer crash | 2026-11-10 | 1 |
-| [#49483](https://github.com/sgl-project/sglang/issues/49483) | [Bug] ModelOpt MIXED_PRECISION on Llama / Mistral 3: fused qkv_proj and gate_up_proj are built unquantized (the model classes declare no packed_modules_mapping) | 2026-11-10 | 0 |
-| [#49378](https://github.com/sgl-project/sglang/issues/49378) | [Bug] MiniCPM5, Poolside V1 and Step3 detectors mistype Optional[...] tool arguments | 2026-11-09 | 0 |
-| [#49361](https://github.com/sgl-project/sglang/issues/49361) | [Bug] Use-After-Free in SGLang UnifiedRadixCache Exposes Tenant KV Data | 2026-11-09 | 1 |
-| [#49261](https://github.com/sgl-project/sglang/issues/49261) | [Bug] Profiling state conflicts return bare HTTP 500 responses | 2026-11-09 | 0 |
-| [#49256](https://github.com/sgl-project/sglang/issues/49256) | [Bug] NIXL decode listener exits on malformed STAGING_REQ | 2026-11-09 | 0 |
-| [#49250](https://github.com/sgl-project/sglang/issues/49250) | [Bug] ignore_eos requests finish early when their grammar terminates | 2026-11-09 | 0 |
-| [#49202](https://github.com/sgl-project/sglang/issues/49202) | [Bug] TorchNativeLlamaForCausalLM / TorchNativePhi3ForCausalLM build plain torch.nn.Linear layers, so a quantized checkpoint's weights load without their scales | 2026-11-08 | 0 |
-| [#49199](https://github.com/sgl-project/sglang/issues/49199) | [Bug] DFlash and EAGLE-3 drafts build their layers without layer names, so a draft's quantization exclusions never match | 2026-11-08 | 0 |
-| [#49185](https://github.com/sgl-project/sglang/issues/49185) | [Bug] Qwen3-MoE: a router stored quantized (compressed-tensors) is never loaded, and the server answers garbage without an error | 2026-11-08 | 2 |
-| [#49175](https://github.com/sgl-project/sglang/issues/49175) | [Bug] Non-positive n (n=0 or negative) crashes batch /generate with IndexError instead of a 400 | 2026-11-08 | 0 |
-| [#49145](https://github.com/sgl-project/sglang/issues/49145) | [Bug] d3 decision checkpoints: the readout load erases the embedding matrix | 2026-11-08 | 0 |
-| [#49129](https://github.com/sgl-project/sglang/issues/49129) | [Bug] macOS: /v1/loads returns no ranks because load snapshots use /dev/shm | 2026-11-08 | 0 |
-| [#49108](https://github.com/sgl-project/sglang/issues/49108) | [Bug] Rust extension loader: cargo --version probe can deadlock in launcher spawn context (defensive timeout suggestion) | 2026-11-08 | 3 |
-| [#49065](https://github.com/sgl-project/sglang/issues/49065) | [Bug] ComfyUI SGLD loader: Fun ControlNet on Qwen-Image 2.1 fails with AttributeError | 2026-11-07 | 0 |
-| [#49061](https://github.com/sgl-project/sglang/issues/49061) | [Bug] Gemma 3 and Mistral 3 build ignored vision layers quantized: the quantization ignore list is not renamed like the weights | 2026-11-07 | 0 |
-| [#48964](https://github.com/sgl-project/sglang/issues/48964) | [Bug] GLM-5.3-Flash: engine state corrupted after a 1M-token request on v0.5.23 (MTP accept rate 0.00, all subsequent requests degenerate); v0.5.22 clean | 2026-11-06 | 4 |
-| [#48917](https://github.com/sgl-project/sglang/issues/48917) | [Bug] TorchNativeLlamaForCausalLM / TorchNativePhi3ForCausalLM load no checkpoint tensors and no KV-cache scales | 2026-11-06 | 0 |
-| [#48819](https://github.com/sgl-project/sglang/issues/48819) | [Bug] SAIL/PPU memory capacity query incorrectly invokes nvidia-smi and warns about NVIDIA drivers | 2026-11-06 | 0 |
-| [#48793](https://github.com/sgl-project/sglang/issues/48793) | [Bug] Model gateway silently drops `cache_salt` on chat completions | 2026-11-06 | 2 |
-| [#48791](https://github.com/sgl-project/sglang/issues/48791) | [Bug] Reasoning parser splits on first occurrence of closing think tag: quoted </think> inside reasoning truncates reasoning_content and leaks the rest of the CoT into content | 2026-11-06 | 4 |
-| [#48703](https://github.com/sgl-project/sglang/issues/48703) | [Doc] sglang-diffusion guide subclasses ImageSamplingParams, which does not exist (the base class is SamplingParams) | 2026-11-05 | 1 |
-| [#48635](https://github.com/sgl-project/sglang/issues/48635) | [Bug] AttributeError: 'QwenImagePipelineConfig' object has no attribute 'sample_sigmas'。 | 2026-11-05 | 3 |
-| [#48618](https://github.com/sgl-project/sglang/issues/48618) | [Bug] | 2026-11-05 | 0 |
-| [#48561](https://github.com/sgl-project/sglang/issues/48561) | [Bug] DeepSeek V4.1: natural EOS with unclosed reasoning produces a successful empty answer | 2026-11-05 | 0 |
-| [#48557](https://github.com/sgl-project/sglang/issues/48557) | [Bug] `/v1/responses` streaming returns HTTP 200 + `response.failed` for context-length-exceeded requests, while `/v1/chat/completions` returns HTTP 400 | 2026-11-05 | 4 |
-| [#48502](https://github.com/sgl-project/sglang/issues/48502) | [Bug] DeepSeek-V4.1-Flash: every inference request crashes with IndexError at logits_processor.py:692 on sglang 26396bf566 (empty hidden_states from V4.1 forward) | 2026-11-05 | 1 |
-| [#48336](https://github.com/sgl-project/sglang/issues/48336) | [Bug] GLM-5.3-Flash + glm47 tool grammar: enable_thinking=false bans </think>, so generation always runs to max_tokens | 2026-11-04 | 0 |
-| [#48172](https://github.com/sgl-project/sglang/issues/48172) | [Bug] --tool-call-parser auto finds no parser on Qwen2.5-0.5B, Qwen3 2507 and Ling-mini-2.0, so tool calls come back as text | 2026-11-03 | 4 |
-| [#47868](https://github.com/sgl-project/sglang/issues/47868) | [Bug] SMG PowerOfTwoPolicy does not track in-flight requests in regular HTTP routing | 2026-11-02 | 1 |
-| [#47830](https://github.com/sgl-project/sglang/issues/47830) | [Bug] Hybrid Mamba model + EAGLE: KV-cache sizing error says to raise --mem-fraction-static when the Mamba state cache is what fills memory | 2026-11-02 | 4 |
-| [#47759](https://github.com/sgl-project/sglang/issues/47759) | [Bug] Video input data still leak into logs at --log-requests-level 0/1 | 2026-11-01 | 0 |
-| [#47420](https://github.com/sgl-project/sglang/issues/47420) | [Bug] benchmark: --dataset-name random silently requires the ShareGPT download; fails on offline/restricted networks | 2026-10-30 | 1 |
-| [#47409](https://github.com/sgl-project/sglang/issues/47409) | [Bug] Attention-DP ranks are indistinguishable to routers and dashboards: `KvMetrics.data_parallel_rank` is always 0 and Prometheus series omit `dp_rank` | 2026-10-30 | 1 |
-| [#47125](https://github.com/sgl-project/sglang/issues/47125) | [Bug] tokenizer post-load fixes ignore `--revision` (`revision` passed, `tokenizer_revision` read) | 2026-10-28 | 1 |
-| [#45864](https://github.com/sgl-project/sglang/issues/45864) | [Bug] PD decode: Qwen3.8-Flash-Next resumes with another request's QSA indexer state after retraction | 2026-10-22 | 1 |
-| [#44840](https://github.com/sgl-project/sglang/issues/44840) | [Bug] `pause_generation(abort)` + `release_memory_occupation` right after a client disconnect crashes scheduler | 2026-10-17 | 2 |
-| [#44501](https://github.com/sgl-project/sglang/issues/44501) | [Bug] WeightChecker reset_tensors fills MRotaryEmbedding.axis_map with random values | 2026-10-15 | 3 |
-| [#44187](https://github.com/sgl-project/sglang/issues/44187) | [Bug] Ordinary API key can trigger remote-instance weight export | 2026-10-14 | 1 |
-| [#43979](https://github.com/sgl-project/sglang/issues/43979) | [Bug] qwen_vl: literal "<image>" in message text aborts requests with 500 "Mismatch: More IMAGE tokens found than corresponding data provided" | 2026-10-13 | 5 |
-| [#43888](https://github.com/sgl-project/sglang/issues/43888) | [Bug] sgl-model-gateway: usage/billing token accounting wraps (u32) and passes negative worker reports through unchecked | 2026-10-12 | 1 |
-| [#43857](https://github.com/sgl-project/sglang/issues/43857) | [Bug] sglang-mm: token-layout offsets wrap at u32 for prompts expanding past 2^32 tokens, silently corrupting M-RoPE positions | 2026-10-12 | 1 |
-| [#42765](https://github.com/sgl-project/sglang/issues/42765) | [Bug] Glm47MoeDetector: a string parameter whose value is a quoted literal loses its quotes | 2026-10-06 | 1 |
-| [#42648](https://github.com/sgl-project/sglang/issues/42648) | [Bug] PP + EAGLE/MTP spec decoding crashes with --enable-mixed-chunk: 'EagleDraftInput' object has no attribute 'rids' in _pp_spec_rebuild_verify_input | 2026-10-05 | 2 |
-| [#42508](https://github.com/sgl-project/sglang/issues/42508) | [Bug] Scheduler aborts with `double free or corruption` inside the idle-loop invariant check (`session_held_tokens` walk); server hangs permanently afterwards | 2026-10-04 | 6 |
-| [#42260](https://github.com/sgl-project/sglang/issues/42260) | [Bug] Anthropic streaming drops a tool call's closing "}" when whitespace text arrives between its arguments (multiple tool calls, qwen3_coder) | 2026-10-02 | 2 |
-| [#42110](https://github.com/sgl-project/sglang/issues/42110) | [Bug] [Responses API] Replayed Codex turn is split into three assistant blocks (phase check in _merge_consecutive_assistant_messages), so the model learns to end its turn before the tool call | 2026-10-01 | 2 |
-| [#42071](https://github.com/sgl-project/sglang/issues/42071) | [Bug] The three *_expert_distribution_record routes kill the server on any engine started without --expert-distribution-recorder-mode | 2026-10-01 | 1 |
-| [#41351](https://github.com/sgl-project/sglang/issues/41351) | [Bug] Potential hybrid GDN Radix-cache selected-logprob drift on repeated branch scoring | 2026-09-26 | 9 |
-| [#40903](https://github.com/sgl-project/sglang/issues/40903) | [Bug] DeepSeek chunked-prefix prefill merges base-2 LSE into a natural-log merge_state_v2 (silent accuracy loss on every prefix-cache hit) | 2026-09-23 | 2 |
-| [#40835](https://github.com/sgl-project/sglang/issues/40835) | [Bug] LoRA adapters with use_rslora=True are served with the wrong scale | 2026-09-23 | 2 |
-| [#39942](https://github.com/sgl-project/sglang/issues/39942) | [Bug] FP8 KV cache scales are silently dropped when loading Qwen3-MoE / Qwen2 / Mixtral and every layer falls back to scale 1.0 | 2026-09-17 | 1 |
-| [#39092](https://github.com/sgl-project/sglang/issues/39092) | [Bug] SGLANG_GRAPH_BATCH_CAPTURE mislabels capture traces and crashes with IndexError when a bs bucket captures multiple graphs | 2026-09-11 | 1 |
-| [#38183](https://github.com/sgl-project/sglang/issues/38183) | [Bug] transformers pin (5.12.1) incompatible with main: import sglang fails on both sides of the version line | 2026-09-06 | 3 |
-| [#8174](https://github.com/sgl-project/sglang/issues/8174) | [Bug] Mllama ambiguous multi-image behaviour | 2025-07-19 | 3 |
-| [#6357](https://github.com/sgl-project/sglang/issues/6357) | [Bug] The Prometheus metric `avg_request_queue_latency` is not being collected | 2025-05-16 | 6 |
-## 3. 已解决归档
-
-| Issue | 状态 | 解决提交 | 文档 |
-|---|---|---|---|
-| #63425 | 已修复，EDIDADA CI run 53159699619 success | `de4cc9be8d`（代码+测试）、`f040d9fa92`（结论回写） | `docs/issue-63425.md`、`docs/issue-63425-nixl-dcp-pp-span.md` |
-
-
-## 4. 筛选口径与未纳入类别
-
-- 数据快照：`sgl-project/sglang` open issue 共 1287 条（2027-01-02 拉取，已剔除 PR）。
-- 纳入候选：标题为 `[Bug]` / `[Doc]` / `[Docs]` / `[Fix]` / `[Security]` 且看起来能通过 Python 逻辑修改 + CPU 单测/文档校验验证的问题。
-- 未纳入自动候选的类别（如需扩展可单独增加定时任务批次）：
-  - Feature / RFC / Proposal / Roadmap / Tracking / MeetUp / Question 类需求与讨论；
-  - 明确依赖 GPU/CUDA/Triton kernel、FP8/FP4/AWQ/GPTQ/Marlin 量化内核、CUDA Graph、NCCL/DeepEP/P2P/RDMA、ROCm/AMD、Ascend NPU、Intel XPU、Apple MLX/MPS、Hygon、TPU 等硬件或分布式真机的问题；
-  - 性能、吞吐、延迟、benchmark 调参与内存占用优化；
-  - sgl-router / sglang-router / rust-server / model-gateway / sgl-kv-indexer 等 Rust 组件（当前 EDIDADA CI 只编译安装 Python HTTP server 并跑 `base-a-test-cpu`，未配置 `cargo test`；若后续在 workflow 增加 Rust 测试步骤，可把这类 issue 加入候选池）；
-  - HiCache / Hisparse / 扩散模型 / RL 等需要专门环境或权重的大模块问题。
-- 若定时任务遇到某 issue 实际无法在 CPU CI 复现，可在取号记录中标记跳过并继续取下一个；候选池剩余不足 50 条时再重新拉取全量 open issue 更新本文件。
-
-## 5. 复杂/硬件相关备选索引（49 条，默认不建议自动取号）
-
-以下问题属于 HiCache/HiSparse、量化内核/权重更新、GPU/分布式内存/流水线并行等复杂模块，通常需要多进程、专用 mock 或真实硬件/权重才能验证；只在人工确认可以 CPU 单测复现时再纳入定时任务：
-
-| Issue | 标题 | 创建日期 | 评论数 |
-|---|---|---|---|
-| [#62766](https://github.com/sgl-project/sglang/issues/62766) | [Bug] HiCacheHF3FS.close() destroys client fds and SHM resources before draining executor workers | 2026-12-29 | 0 |
-| [#62728](https://github.com/sgl-project/sglang/issues/62728) | [Bug] HiCache buffer_only: a request with embed overrides reuses token-keyed KV through the staged storage prefetch | 2026-12-29 | 0 |
-| [#62343](https://github.com/sgl-project/sglang/issues/62343) | [Bug] A zero Mamba share can leave fixed-size HiCache initialization waiting across PP ranks | 2026-12-28 | 0 |
-| [#62029](https://github.com/sgl-project/sglang/issues/62029) | [Bug] HiCache backup indexes layer zero on a pipeline stage with no Mamba layers | 2026-12-27 | 0 |
-| [#61872](https://github.com/sgl-project/sglang/issues/61872) | [Bug] ergo_norm_residual_norm returns zero next-layer inputs for finite FP32 residuals | 2026-12-26 | 0 |
-| [#60935](https://github.com/sgl-project/sglang/issues/60935) | [Bug] HiCache HF3FS: a read can return another key's page as a hit if the page is evicted and reused before the read | 2026-12-23 | 2 |
-| [#60795](https://github.com/sgl-project/sglang/issues/60795) | [Bug] MiniMax-H3: "Inplace update to inference tensor outside InferenceMode" during warmup when serving without --quantization convrot_int8 | 2026-12-23 | 1 |
-| [#60581](https://github.com/sgl-project/sglang/issues/60581) | [Bug] HiCache: a running `ignore_eos` request is aborted with "Out of memory even after retracting all other requests" while a finished request's KV is still being backed up to host | 2026-12-22 | 6 |
-| [#59670](https://github.com/sgl-project/sglang/issues/59670) | [Bug] Hybrid-SWA KV pool is sized without --dcp-size: gpt-oss-20b with --tp-size 4 --dcp-size 2 OOMs at start-up (pools take 2x their budget) | 2026-12-19 | 1 |
-| [#59189](https://github.com/sgl-project/sglang/issues/59189) | [Bug] Decode HiCache returns HTTP 500 on Mamba hybrid models when a match is under-reported | 2026-12-17 | 1 |
-| [#59144](https://github.com/sgl-project/sglang/issues/59144) | [Bug] HiCache write_back misses stored KV on Mamba hybrid models when a match is under-reported | 2026-12-17 | 1 |
-| [#59143](https://github.com/sgl-project/sglang/issues/59143) | [Bug] HiCache write_back with --enable-unified-memory crashes the scheduler: "cannot demote node" | 2026-12-17 | 0 |
-| [#59128](https://github.com/sgl-project/sglang/issues/59128) | [Bug] HiCache File startup scan charges and evicts pages from another model with an overlapping suffix | 2026-12-17 | 0 |
-| [#58987](https://github.com/sgl-project/sglang/issues/58987) | [Bug] HiCacheFastFile duplicate-write path races with `LRUFileEvictor._preevict_batch()` | 2026-12-17 | 1 |
-| [#58886](https://github.com/sgl-project/sglang/issues/58886) | [Bug] HiCache write_back misses stored KV when a sliding-window match is under-reported | 2026-12-17 | 1 |
-| [#57944](https://github.com/sgl-project/sglang/issues/57944) | [Bug] hicache/kvcr: use-after-close race between close() and in-flight _wait | 2026-12-14 | 0 |
-| [#57725](https://github.com/sgl-project/sglang/issues/57725) | [Bug] HiCache buffer_only: grid-aligned final GDN/Mamba checkpoint can limit external-storage prefix reuse (32K: 87.5% → 99.8%) | 2026-12-13 | 6 |
-| [#57676](https://github.com/sgl-project/sglang/issues/57676) | [Bug] gguf: ggml_dequantize segfaults (null function pointer) for unquantized F32/F16/BF16 and unsupported types | 2026-12-13 | 0 |
-| [#57282](https://github.com/sgl-project/sglang/issues/57282) | [Bug] HiCache fast_file L3 aborts at startup on Qwen4/Mamba pools with PLE slot side states: _supports_direct_io treats NotImplementedError as fatal | 2026-12-11 | 1 |
-| [#56575](https://github.com/sgl-project/sglang/issues/56575) | [Bug] HiCache storage keys omit the model revision, so a server loads KV pages computed by a different checkpoint of the same model | 2026-12-09 | 0 |
-| [#56522](https://github.com/sgl-project/sglang/issues/56522) | [Bug] Online `--quantization mxfp8` weight hot-reload fails with `Unsupported dtype torch.float8_e4m3fn` and rebinds `.data` pointers across updates | 2026-12-09 | 1 |
-| [#56521](https://github.com/sgl-project/sglang/issues/56521) | [Bug] `begin_weight_update` and `end_weight_update` omit the `--weight-cache-mode` guard, mutating shared CUDA IPC master weights in place | 2026-12-09 | 0 |
-| [#56520](https://github.com/sgl-project/sglang/issues/56520) | [Bug] `TorchNativeLoRABackend` + `LoRAMemoryPool` misalign QKV/GateUp slices in decode CUDA graphs when `r < max_lora_rank` and leak evicted adapter rank tails | 2026-12-09 | 0 |
-| [#56249](https://github.com/sgl-project/sglang/issues/56249) | [Bug] One `/v1/completions` request with `echo=true, logprobs=N` on a ~2.9K-token prompt OOMs in the input-logprob chunk and kills the whole server | 2026-12-08 | 4 |
-| [#56122](https://github.com/sgl-project/sglang/issues/56122) | [Bug] GLM-5.3-Flash MTP + prefill CP: draft prefill extend crashes in cp_interleave_input_ids when the prompt pads to a larger prefill-graph bucket | 2026-12-08 | 3 |
-| [#56109](https://github.com/sgl-project/sglang/issues/56109) | [Bug] HiCache storage still reloads stale KV after update_weights_from_disk(flush_cache=True) in v1.0.0 | 2026-12-08 | 3 |
-| [#56067](https://github.com/sgl-project/sglang/issues/56067) | [Bug] HiCache: `DeepSeekV4PagedHostPool.size_per_token` is a per-page, per-layer size, so `load_back_bytes_total` and `hicache_backup_bytes_total` overcount 86-145x on DeepSeek-V4 | 2026-12-07 | 3 |
-| [#55738](https://github.com/sgl-project/sglang/issues/55738) | [Bug] Qwen3-VL family: concurrent large images are encoded in one ViT forward, which OOMs the scheduler and kills the server | 2026-12-06 | 4 |
-| [#55639](https://github.com/sgl-project/sglang/issues/55639) | [Bug] HiCache HF3FS and EIC L3: pipeline stages share storage keys and load each other's KV | 2026-12-05 | 1 |
-| [#55558](https://github.com/sgl-project/sglang/issues/55558) | [Bug] hicache: FastFile closes the staging descriptor twice after NFS writeback errors | 2026-12-05 | 0 |
-| [#55367](https://github.com/sgl-project/sglang/issues/55367) | [Bug] hicache: FastFile clear can drop pending write accounting or remove its temporary file | 2026-12-04 | 0 |
-| [#53849](https://github.com/sgl-project/sglang/issues/53849) | [Bug] Dynamic HiCache storage attach hangs healthy ranks in _create_sync_groups when any rank is locally non-idle or fails backend creation | 2026-11-29 | 2 |
-| [#52891](https://github.com/sgl-project/sglang/issues/52891) | [Bug] HiCache cache mode: with a store slower than prefill, recently used prompts end up in neither L2 nor L3 | 2026-11-24 | 1 |
-| [#52215](https://github.com/sgl-project/sglang/issues/52215) | [Bug][CP] DeepSeek-V4.1-Flash pre_from_prev + CP8: vision MoE router input_ids shape mismatch in moe_fused_gate (a2a=none) | 2026-11-22 | 3 |
-| [#51996](https://github.com/sgl-project/sglang/issues/51996) | [Bug] HiCache backup of oversized request evicts all host-cached prefixes before giving up | 2026-11-21 | 1 |
-| [#51608](https://github.com/sgl-project/sglang/issues/51608) | [Bug] HiCache L3 storage prefetch never completes under CP (attn_cp_size=8) with fast_file — storage_hit stays 0 while writes accumulate; requests admitted only after the full retry cap | 2026-11-19 | 4 |
-| [#51094](https://github.com/sgl-project/sglang/issues/51094) | [Bug] MoE LoRA applies the router weight to the wrong projection when `apply_router_weight_on_input=True` (Llama 4) | 2026-11-17 | 1 |
-| [#51045](https://github.com/sgl-project/sglang/issues/51045) | [Bug] HiCache file storage reuses KV across --dtype changes (fp16 KV served to bf16) | 2026-11-17 | 2 |
-| [#50892](https://github.com/sgl-project/sglang/issues/50892) | [Bug] HiCache load-back aborts scheduler with 'must commit all promised FULL tokens or none' on a valid partial load-back (hybrid SWA, regression from #39283) | 2026-11-17 | 1 |
-| [#50835](https://github.com/sgl-project/sglang/issues/50835) | [Bug] Hyper-connection mix keeps a stale copy of input_mix_weight_up after online weight updates (batches <= 24 tokens) | 2026-11-16 | 0 |
-| [#50790](https://github.com/sgl-project/sglang/issues/50790) | [Bug] HiCache `write_back`: prefill admits device KV that eviction cannot free, and the scheduler dies with "Prefill out of memory" | 2026-11-16 | 1 |
-| [#50553](https://github.com/sgl-project/sglang/issues/50553) | [Bug] HiCache write_back: TP ranks diverge on reclaim victims with MiniMax-M3.1-Flash TP4 on MI355X | 2026-11-14 | 1 |
-| [#50535](https://github.com/sgl-project/sglang/issues/50535) | [Bug] hicache: fast_file reuses space reserved by pending writes | 2026-11-14 | 2 |
-| [#49221](https://github.com/sgl-project/sglang/issues/49221) | [Bug] HiCache L3 prefetch hits are evicted before admission under L2 pressure | 2026-11-09 | 1 |
-| [#48802](https://github.com/sgl-project/sglang/issues/48802) | [Bug] Decode HiCache restore returns HTTP 500 under host-cache pressure with GLM-5.3-Flash | 2026-11-06 | 1 |
-| [#48601](https://github.com/sgl-project/sglang/issues/48601) | [Bug] Decode HiCache returns HTTP 500 when a shorter prefix has no Mamba checkpoint | 2026-11-05 | 0 |
-| [#45400](https://github.com/sgl-project/sglang/issues/45400) | [Bug] HiCache on hybrid GDN model: host-tier hits drop to zero once evicted working set exceeds ~3 long prefixes (host mamba pool exhausted while KV stays on host) | 2026-10-20 | 7 |
-| [#42548](https://github.com/sgl-project/sglang/issues/42548) | [Bug] DeepSeek-V4 HiCache: SWA host pool is sized from the small SWA device pool, so idle prefixes miss the host tier long before the KV host pool fills | 2026-10-05 | 5 |
-| [#42012](https://github.com/sgl-project/sglang/issues/42012) | [Bug] GLM-5.3-Flash on SM120: fa4 attention backend crashes at CUDA-graph capture (hybrid extend reshape) — triton is the only working backend | 2026-10-01 | 29 |
+- 只收录上游 `sgl-project/sglang` 仍为 OPEN 的 issue；CLOSED 且已合并不进入待解决池。
+- 通过 GitHub GraphQL `closedByPullRequestsReferences` 检查关联 PR；只要存在任何关联 PR（无论 open/closed/merged）就不进入待解决池（已有 PR 的 issue 见阅读笔记，是否真正解决看 PR 是否 merged）。
+- 扫描时全量 open issue 1290 个，其中 756 个有关联 PR，534 个无关联 PR，全部 534 个列入第 2 节，未人为截断。
