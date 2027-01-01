@@ -221,7 +221,6 @@
 | [#56620](https://github.com/sgl-project/sglang/issues/56620) | [Feature] dumper: Record the executed module tree and call stacks alongside tensor dumps | 无 | 2026-12-10 |
 | [#56582](https://github.com/sgl-project/sglang/issues/56582) | [Bug] [NPU] Unquantized MoE: FRACTAL_NZ format corruption on in-place weight reload (RL weight updates) | 无 | 2026-12-09 |
 | [#56528](https://github.com/sgl-project/sglang/issues/56528) | [Bug] PD accepts a decode with a different --mamba-ssm-dtype of the same width | 无 | 2026-12-09 |
-| [#56521](https://github.com/sgl-project/sglang/issues/56521) | [Bug] `begin_weight_update` and `end_weight_update` omit the `--weight-cache-mode` guard, mutating shared CUDA IPC master weights in place | 无 | 2026-12-09 |
 | [#56505](https://github.com/sgl-project/sglang/issues/56505) | [Bug] Deterministic inference: propagate batch-invariant tuning to Humming indexed MoE | 无 | 2026-12-09 |
 | [#56470](https://github.com/sgl-project/sglang/issues/56470) | [Bug] softcap.py: grid puts num_tokens on CUDA grid axis Y, crashing with CUDA invalid argument at >= 65536 tokens | 无 | 2026-12-24 |
 | [#56469](https://github.com/sgl-project/sglang/issues/56469) | [Bug] mxfp8_swizzled_triton.py: _mx_e8m0_from_amax clamps E8M0 exponent 255 to 247, turning +inf/NaN into finite values | 无 | 2026-12-09 |
@@ -622,7 +621,7 @@
 
 ## 3. 已解决 / 已有 PR 归档
 
-- 本 fork 已修复并验证：#63425 → [`issue-63425.md`](./issue-63425.md)；#60086 → [`issue-60086.md`](./issue-60086.md)（设计 `b59f8af12b`、修复 `08cdb570d4`、EDIDADA CI run `53187201688` success）；#49230 → [`issue-49230.md`](./issue-49230.md)（设计 `41ef4e3b2d`、修复+测试 `e8a36da375`、EDIDADA CI run `53200568784` success）
+- 本 fork 已修复并验证：#63425 → [`issue-63425.md`](./issue-63425.md)；#60086 → [`issue-60086.md`](./issue-60086.md)（设计 `b59f8af12b`、修复 `08cdb570d4`、EDIDADA CI run `53187201688` success）；#49230 → [`issue-49230.md`](./issue-49230.md)（设计 `41ef4e3b2d`、修复+测试 `e8a36da375`、EDIDADA CI run `53200568784` success）；#56521 → [`issue-56521.md`](./issue-56521.md)（设计 `b062490142`、修复+测试 `0cf1244464`、测试桩修正 `ecbbf5bc65`、EDIDADA CI run `53212511919` success）
 - 上游已合并 PR 的 issue（10 个）：[#63766](./issue-63766.md)、[#60314](./issue-60314.md)、[#63391](./issue-63391.md)、[#63374](./issue-63374.md)、[#59843](./issue-59843.md)、[#59129](./issue-59129.md)、[#60366](./issue-60366.md)、[#62712](./issue-62712.md)、[#62938](./issue-62938.md)、[#62316](./issue-62316.md)
 - 上游 open 且已有 PR 的 issue：756 个（含 #63425，其中 755 个已生成阅读笔记）；全部索引见 [`issue-solved-and-pr-index.md`](./issue-solved-and-pr-index.md)
 
@@ -630,5 +629,5 @@
 
 - 只收录上游 `sgl-project/sglang` 仍为 OPEN 的 issue；CLOSED 且已合并不进入待解决池。
 - 通过 GitHub GraphQL `closedByPullRequestsReferences` 检查关联 PR；只要存在任何关联 PR（无论 open/closed/merged）就不进入待解决池（已有 PR 的 issue 见阅读笔记，是否真正解决看 PR 是否 merged）。
-- 扫描时全量 open issue 1290 个，其中 756 个有关联 PR，534 个无关联 PR，全部 534 个列入第 2 节，未人为截断；2027-01-02 已修复归档 #60086、#49230 后当前待解决候选为 532 个。
+- 扫描时全量 open issue 1290 个，其中 756 个有关联 PR，534 个无关联 PR，全部 534 个列入第 2 节，未人为截断；2027-01-02 已修复归档 #60086、#49230、#56521 后当前待解决候选为 531 个。
 
