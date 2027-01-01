@@ -1,7 +1,7 @@
 # SGLang 待解决 issue 候选池（只含 open 且无关联 PR）
 
 - 扫描时间：2027-01-02（GitHub API 实时扫描 `sgl-project/sglang`）
-- 扫描结果：上游 open issue **1290** 个；其中已有关联 PR **756** 个（已归档为 `docs/issue-<编号>.md`，见 [`issue-solved-and-pr-index.md`](./issue-solved-and-pr-index.md)）；**真正待解决（open 且无关联 PR）534 个**，全部列在本文件第 2 节。
+- 扫描结果：上游 open issue **1290** 个；其中已有关联 PR **756** 个（已归档为 `docs/issue-<编号>.md`，见 [`issue-solved-and-pr-index.md`](./issue-solved-and-pr-index.md)）；**真正待解决（open 且无关联 PR）533 个**（扫描时 534 个，本轮已修复归档 #60086），全部列在本文件第 2 节。
 - 已解决/已有 PR 的 issue 不再进入定时任务取号池，避免重复解决；定时任务每轮仍需用 `gh issue view` / GraphQL 复核候选是否仍为 open、无 assignee、无新关联 PR。
 
 ## 0. 定时任务执行流程（每轮解决一个，参考 #63425）
@@ -82,7 +82,7 @@
 | 59 | [#59016](https://github.com/sgl-project/sglang/issues/59016) | [Tracking] Unify chat rendering, tokenization, and reasoning state on sglang-processor | 无 | 2026-12-31 |
 | 60 | [#57870](https://github.com/sgl-project/sglang/issues/57870) | [RFC] Use XGrammar to draft tokens for structured outputs (GaaD) | 无 | 2026-12-18 |
 
-## 2. 完整待解决候选池（534 个，open 且无关联 PR）
+## 2. 完整待解决候选池（533 个，open 且无关联 PR）
 
 | Issue | 标题 | 标签 | 更新时间 |
 |---|---|---|---|
@@ -145,7 +145,6 @@
 | [#60115](https://github.com/sgl-project/sglang/issues/60115) | [Feature] [RFC] srt: Cold start in 30–65 s for 284B–2.8T LLMs (DSv4 Flash 137 → 31 s, GLM-5.3 341 → 44 s, DSv4 Pro 415 → 49 s, Kimi K3.1 Pro 2080 → 64 s | 无 | 2026-12-27 |
 | [#60109](https://github.com/sgl-project/sglang/issues/60109) | [CI] 5090-sm5 host: nvidia-smi hangs again since 2026-12-21 05:58 UTC, every 1-gpu-5090 job on it times out (recurrence of #58029) | 无 | 2026-12-21 |
 | [#60101](https://github.com/sgl-project/sglang/issues/60101) | [NPU] lm_head communication redundancy | 无 | 2026-12-21 |
-| [#60086](https://github.com/sgl-project/sglang/issues/60086) | [Bug] Empty state_wire ([]) stripped to None silently bypasses check_state_wire for Decode-only DRAFT_RING / CORRECTOR_RING | 无 | 2026-12-23 |
 | [#60062](https://github.com/sgl-project/sglang/issues/60062) | [Feature] Support Prefill-side HiCache L2 for DeepSeek-V4.1 CAKE NVFP4 sparse MLA on SM120 | 无 | 2026-12-21 |
 | [#59973](https://github.com/sgl-project/sglang/issues/59973) | [Tracking] Mistral 5 (Flash & Nano) Hopper (SM90) Performance | 无 | 2026-12-24 |
 | [#59950](https://github.com/sgl-project/sglang/issues/59950) | [Bug] Qwen3-VL / Qwen3.5 / Qwen3.8 video: long videos still OOM in one ViT forward and whole-video pixel upload; frame groups not enabled for Qwen3.5; double resize at factor 28 | 无 | 2026-12-21 |
@@ -623,7 +622,7 @@
 
 ## 3. 已解决 / 已有 PR 归档
 
-- 本 fork 已修复并验证：#63425 → [`issue-63425.md`](./issue-63425.md)
+- 本 fork 已修复并验证：#63425 → [`issue-63425.md`](./issue-63425.md)；#60086 → [`issue-60086.md`](./issue-60086.md)（设计 `b59f8af12b`、修复 `08cdb570d4`、EDIDADA CI run `53187201688` success）
 - 上游已合并 PR 的 issue（10 个）：[#63766](./issue-63766.md)、[#60314](./issue-60314.md)、[#63391](./issue-63391.md)、[#63374](./issue-63374.md)、[#59843](./issue-59843.md)、[#59129](./issue-59129.md)、[#60366](./issue-60366.md)、[#62712](./issue-62712.md)、[#62938](./issue-62938.md)、[#62316](./issue-62316.md)
 - 上游 open 且已有 PR 的 issue：756 个（含 #63425，其中 755 个已生成阅读笔记）；全部索引见 [`issue-solved-and-pr-index.md`](./issue-solved-and-pr-index.md)
 
@@ -631,4 +630,4 @@
 
 - 只收录上游 `sgl-project/sglang` 仍为 OPEN 的 issue；CLOSED 且已合并不进入待解决池。
 - 通过 GitHub GraphQL `closedByPullRequestsReferences` 检查关联 PR；只要存在任何关联 PR（无论 open/closed/merged）就不进入待解决池（已有 PR 的 issue 见阅读笔记，是否真正解决看 PR 是否 merged）。
-- 扫描时全量 open issue 1290 个，其中 756 个有关联 PR，534 个无关联 PR，全部 534 个列入第 2 节，未人为截断。
+- 扫描时全量 open issue 1290 个，其中 756 个有关联 PR，534 个无关联 PR，全部 534 个列入第 2 节，未人为截断；2027-01-02 本轮修复归档 #60086 后当前待解决候选为 533 个。
