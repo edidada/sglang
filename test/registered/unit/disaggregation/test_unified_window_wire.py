@@ -140,30 +140,36 @@ class _Request:
         return self._data
 
 
-def _register(server, *, pp_rank, pp_size, wire, tp_rank=0, tp_size=1):
-    return asyncio.run(
-        server._handle_route_put(
-            _Request(
-                {
-                    "attn_tp_size": tp_size,
-                    "attn_tp_rank": tp_rank,
-                    "attn_cp_size": 1,
-                    "attn_cp_rank": 0,
-                    "attn_dp_size": 1,
-                    "attn_dp_rank": 0,
-                    "pp_size": pp_size,
-                    "pp_rank": pp_rank,
-                    "system_dp_size": 1,
-                    "system_dp_rank": 0,
-                    "rank_ip": "127.0.0.1",
-                    "rank_port": 1000 + pp_rank * tp_size + tp_rank,
-                    "page_size": 4,
-                    "kv_cache_dtype": "auto",
-                    "state_wire": wire,
-                }
-            )
-        )
-    )
+def _register(
+    server,
+    *,
+    pp_rank,
+    pp_size,
+    wire,
+    tp_rank=0,
+    tp_size=1,
+    aux_item_lens=None,
+):
+    data = {
+        "attn_tp_size": tp_size,
+        "attn_tp_rank": tp_rank,
+        "attn_cp_size": 1,
+        "attn_cp_rank": 0,
+        "attn_dp_size": 1,
+        "attn_dp_rank": 0,
+        "pp_size": pp_size,
+        "pp_rank": pp_rank,
+        "system_dp_size": 1,
+        "system_dp_rank": 0,
+        "rank_ip": "127.0.0.1",
+        "rank_port": 1000 + pp_rank * tp_size + tp_rank,
+        "page_size": 4,
+        "kv_cache_dtype": "auto",
+        "state_wire": wire,
+    }
+    if aux_item_lens is not None:
+        data["aux_item_lens"] = aux_item_lens
+    return asyncio.run(server._handle_route_put(_Request(data)))
 
 
 def _route_response(server):
@@ -365,6 +371,58 @@ class TestStateEntryAgreement(CustomTestCase):
                 )
                 response = _route_response(server)
                 self.assertLessEqual(set(json.loads(response.text)), older)
+
+    def test_current_dense_prefill_is_not_taken_for_a_legacy_prefill(self):
+        """BUG REGRESSION. A current dense prefill omits its empty state_wire
+        from /route, but its aux_item_lens marks it as current, so decode must
+        still check it against a decode-only DFLASH draft ring or state entries."""
+        server = CommonKVBootstrapServer("127.0.0.1", 0)
+        self.assertEqual(
+            _register(
+                server,
+                pp_rank=0,
+                pp_size=1,
+                wire=[],
+                aux_item_lens=[],
+            ).status,
+            200,
+        )
+        payload = json.loads(_route_response(server).text)
+        self.assertNotIn("state_wire", payload)
+        self.assertEqual(payload["aux_item_lens"], [])
+        info = _served_info(server)
+
+        def decode(entries):
+            return SimpleNamespace(
+                pp_size=1,
+                pp_rank=0,
+                kv_args=SimpleNamespace(
+                    state_types=[entry[0] for entry in entries],
+                    state_wire_keys=[entry[1] for entry in entries],
+                    state_window_tails=[None] * len(entries),
+                ),
+            )
+
+        # Dense-to-dense still pairs.
+        CommonKVManager._check_prefill_state_entries(decode([]), info)
+        # Dense prefill with a decode-only DFLASH draft ring is refused by the
+        # explicit ring diagnostic instead of being silently skipped as legacy.
+        ring_decode = decode(
+            [["draft_ring", None], ["request_row", None]]
+        )
+        with self.assertRaisesRegex(
+            RuntimeError,
+            "only the decode server registers a DFLASH draft KV ring",
+        ):
+            CommonKVManager._check_prefill_state_entries(ring_decode, info)
+        # Any other decode state entry is also refused rather than accepted.
+        swa_decode = decode([["swa", None]])
+        with self.assertRaisesRegex(RuntimeError, "PD state entry mismatch"):
+            CommonKVManager._check_prefill_state_entries(swa_decode, info)
+        # A prefill that predates state entries states no aux rows either and
+        # keeps its historical unchecked behavior.
+        legacy = dataclasses.replace(info, aux_item_lens=None)
+        CommonKVManager._check_prefill_state_entries(ring_decode, legacy)
 
 
 if __name__ == "__main__":

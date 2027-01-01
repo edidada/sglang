@@ -2144,7 +2144,14 @@ class CommonKVManager(BaseKVManager):
         its own stage when the stage counts match, else every prefill stage."""
         decode_wire = state_wire(self.kv_args)
         if info.state_wire is not None or not info.state_wires:
-            check_state_wire(info.state_wire, decode_wire)
+            prefill_wire = info.state_wire
+            if prefill_wire is None and info.aux_item_lens is not None:
+                # Current prefills always state their aux rows, even when they
+                # have no state entries. The empty wire is omitted on the wire
+                # so older decodes keep reading their usual fields; infer it
+                # here rather than treating it as a pre-state prefill.
+                prefill_wire = []
+            check_state_wire(prefill_wire, decode_wire)
             return
         wires = info.state_wires
         if info.pp_size == self.pp_size:
