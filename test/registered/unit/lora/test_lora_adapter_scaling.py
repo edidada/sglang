@@ -1,6 +1,7 @@
 """PEFT rsLoRA adapter scaling contract (CPU-only)."""
 
 import math
+import unittest
 from types import SimpleNamespace
 
 from sglang.srt.lora.lora import LoRAAdapter
@@ -57,3 +58,7 @@ class TestLoRAAdapterScaling(CustomTestCase):
     def test_rslora_issue_example_scale(self):
         self.assertAlmostEqual(_adapter_scaling(64, 128, False), 2.0, places=12)
         self.assertAlmostEqual(_adapter_scaling(64, 128, True), 16.0, places=12)
+
+
+if __name__ == "__main__":
+    unittest.main()
