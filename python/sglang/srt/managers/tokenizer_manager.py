@@ -181,6 +181,7 @@ from sglang.srt.managers.tokenizer_control_mixin import TokenizerControlMixin
 from sglang.srt.managers.tokenizer_manager_score_mixin import TokenizerManagerScoreMixin
 from sglang.srt.managers.utils import (
     compute_num_reserved_tokens,
+    get_context_length_sentence,
     get_input_length_error,
     get_preserve_last_token_id,
     is_health_check_generate_req,
@@ -2321,7 +2322,8 @@ class TokenizerManager(TokenizerControlMixin, TokenizerManagerScoreMixin):
         ):
             raise ValueError(
                 f"max_new_tokens is too large: {max_new_tokens}. "
-                f"This model supports at most {self.max_req_len} completion tokens."
+                f"This model supports at most {self.max_req_len} completion tokens. "
+                f"{get_context_length_sentence(self.max_req_len)}"
             )
         context_max_new_tokens = self.max_req_len - input_token_num
         # --allow-auto-truncate keeps its existing frontend clamp; the default
