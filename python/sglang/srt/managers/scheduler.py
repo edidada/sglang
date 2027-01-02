@@ -8272,7 +8272,7 @@ class Scheduler(
             # retraction frees, and the paused decode loop never drains them.
             self.decode_offload_manager.drain_before_retraction()
 
-        pending_abort = self._pending_chunked_abort_req
+        pending_abort = getattr(self, "_pending_chunked_abort_req", None)
         if (
             pending_abort is not None
             and pending_abort is self.chunked_req

@@ -20,7 +20,7 @@
 
 `_retract_batches()` 在收集待 retraction 请求前，没有先结算已经挂起的 chunked-prefill abort。挂起的 `_pending_chunked_abort_req` 仍指向当前 `self.chunked_req`，但 retraction 逻辑把它当作普通存活 chunked 请求处理，先释放其 KV 并重新入队，导致后续 pending-abort 处理逻辑失去释放/上报机会。
 
-另外，`_pending_chunked_abort_reason` 有类级默认值，但 `_pending_chunked_abort_req` 只有在 `__init__` 里初始化；通过 `Scheduler.__new__` 构造的测试 stub 在访问该字段时可能缺少属性。
+另外，`_pending_chunked_abort_reason` 有类级默认值，但 `_pending_chunked_abort_req` 只有在 `__init__` 里初始化；只继承 `SchedulerDisaggregationPrefillMixin` 的合法测试 stub（如 `test_prefill_result_polling.py` 的 `_Scheduler`）进入 `_retract_batches()` 时没有该字段。
 
 ## 3. 修复方案
 
@@ -32,7 +32,7 @@
    - 复用既有路径：`prepare_abort`、`request_retirer.abort`、`release_prefill_sender`（在需要时）以及 abort output 发送都保持原有行为。
    - disagg PREFILL 保持原有 sender-aware 路径，不在 retract 阶段提前结算。
 3. 再按原有逻辑收集并 `retract_all()` 其余请求；已被结算的取消请求已经 finished，不会再进入 `retract_reqs` 或重新入队。
-4. 给 `Scheduler` 增加类级默认 `_pending_chunked_abort_req: Optional[Req] = None`，保证 `__new__` stub 安全。
+4. 给 `Scheduler` 增加类级默认 `_pending_chunked_abort_req: Optional[Req] = None`，并在 `_retract_batches()` 中使用 `getattr(self, "_pending_chunked_abort_req", None)`，保证只继承 mixin 的测试 stub 也安全。
 
 ## 4. 测试计划
 
