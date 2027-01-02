@@ -6702,11 +6702,6 @@ class Scheduler(
             # A finished request may release its KV when its final copy completes.
             offload.check_offload_progress()
 
-            offload = self.decode_offload_manager
-            if offload is not None:
-                # A finished request may release its KV when its final copy completes.
-                offload.check_offload_progress()
-
         # retract_decode always takes a first victim from a multi-row batch.
         kv_full = pressure.kv_full
         if result_processed or offload is not None:
