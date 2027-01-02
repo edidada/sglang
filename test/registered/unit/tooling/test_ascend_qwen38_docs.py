@@ -10,11 +10,12 @@ from sglang.test.test_utils import CustomTestCase
 register_cpu_ci(est_time=1, suite="base-a-test-cpu")
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
-DOC_RELATIVE_PATH = (
-    "docs/docs/hardware-platforms/ascend-npus/model-deployment/"
+# Mintlify page paths in docs.json are relative to the docs/ directory.
+PAGE_RELATIVE_PATH = (
+    "docs/hardware-platforms/ascend-npus/model-deployment/"
     "best-practices/qwen3_8_27b"
 )
-DOC_PATH = REPO_ROOT / f"{DOC_RELATIVE_PATH}.mdx"
+DOC_PATH = REPO_ROOT / "docs" / f"{PAGE_RELATIVE_PATH}.mdx"
 DOCS_JSON = REPO_ROOT / "docs/docs.json"
 
 
@@ -63,7 +64,7 @@ class TestAscendQwen38Docs(CustomTestCase):
     def test_navigation_lists_the_page(self):
         data = json.loads(DOCS_JSON.read_text(encoding="utf-8"))
         strings = set(_iter_strings(data))
-        self.assertIn(DOC_RELATIVE_PATH, strings)
+        self.assertIn(PAGE_RELATIVE_PATH, strings)
 
 
 if __name__ == "__main__":
