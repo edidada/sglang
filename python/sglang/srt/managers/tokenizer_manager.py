@@ -181,7 +181,6 @@ from sglang.srt.managers.tokenizer_control_mixin import TokenizerControlMixin
 from sglang.srt.managers.tokenizer_manager_score_mixin import TokenizerManagerScoreMixin
 from sglang.srt.managers.utils import (
     compute_num_reserved_tokens,
-    get_context_length_sentence,
     get_input_length_error,
     get_preserve_last_token_id,
     is_health_check_generate_req,
@@ -2311,30 +2310,34 @@ class TokenizerManager(TokenizerControlMixin, TokenizerManagerScoreMixin):
         input_token_num = len(input_ids) if input_ids is not None else 0
         input_token_num += self.num_reserved_tokens
         max_new_tokens = obj.sampling_params.get("max_new_tokens")
-        context_max_new_tokens = self.max_req_len - input_token_num
+        # max_new_tokens is an upper bound on generation, not a reservation of
+        # the remaining window. Only a cap larger than the whole context is
+        # invalid on its face; a cap that merely exceeds the room left by the
+        # prompt is clamped by Scheduler.init_req_max_new_tokens.
         if (
             self.validate_total_tokens
             and max_new_tokens is not None
+            and max_new_tokens > self.max_req_len
+        ):
+            raise ValueError(
+                f"max_new_tokens is too large: {max_new_tokens}. "
+                f"This model supports at most {self.max_req_len} completion tokens."
+            )
+        context_max_new_tokens = self.max_req_len - input_token_num
+        # --allow-auto-truncate keeps its existing frontend clamp; the default
+        # path leaves a fitting cap untouched for the scheduler to clamp.
+        if (
+            self.validate_total_tokens
+            and self.allow_auto_truncate
+            and max_new_tokens is not None
             and max_new_tokens > context_max_new_tokens
         ):
-            if self.allow_auto_truncate:
-                logger.warning(
-                    f"Requested token count ({input_token_num} input + {max_new_tokens} new) "
-                    f"exceeds the model's context length ({self.max_req_len} tokens "
-                    "on this server). Truncating max_new_tokens."
-                )
-                obj.sampling_params["max_new_tokens"] = max(0, context_max_new_tokens)
-            else:
-                total_tokens = max_new_tokens + input_token_num
-                error_msg = (
-                    "Requested token count exceeds the model's maximum context length. "
-                    f"{get_context_length_sentence(self.max_req_len)} "
-                    f"You requested a total of {total_tokens} "
-                    f"tokens: {input_token_num} tokens from the input messages and "
-                    f"{max_new_tokens} tokens for the completion. Please reduce the number "
-                    f"of tokens in the input messages or the completion to fit within the limit."
-                )
-                raise ValueError(error_msg)
+            logger.warning(
+                f"Requested token count ({input_token_num} input + {max_new_tokens} new) "
+                f"exceeds the model's context length ({self.max_req_len} tokens "
+                "on this server). Truncating max_new_tokens."
+            )
+            obj.sampling_params["max_new_tokens"] = max(0, context_max_new_tokens)
 
         # Validate embedding requests
         if isinstance(obj, EmbeddingReqInput) and self.is_generation:
