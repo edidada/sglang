@@ -1267,7 +1267,8 @@
                           "docs/hardware-platforms/ascend-npus/model-deployment/best-practices/qwen3_5_35b_a3b",
                           "docs/hardware-platforms/ascend-npus/model-deployment/best-practices/qwen3_5_397b",
                           "docs/hardware-platforms/ascend-npus/model-deployment/best-practices/qwen3_6_27b",
-                          "docs/hardware-platforms/ascend-npus/model-deployment/best-practices/qwen3_6_35b_a3b"
+                          "docs/hardware-platforms/ascend-npus/model-deployment/best-practices/qwen3_6_35b_a3b",
+                          "docs/hardware-platforms/ascend-npus/model-deployment/best-practices/qwen3_8_27b"
                         ]
                       }
                     ]

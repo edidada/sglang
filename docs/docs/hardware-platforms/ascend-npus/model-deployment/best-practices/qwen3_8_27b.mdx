@@ -1,0 +1,63 @@
+---
+title: "Qwen3.8-27B"
+metatags:
+  description: "Long-context memory tuning guidance for Qwen3.8-27B on Ascend 910B"
+---
+
+<Note>
+This page records long-context memory tuning results for Qwen3.8-27B (BF16) and Qwen3.8-27B-W8A8 on Ascend 910B3. It focuses on avoiding NPU out-of-memory (OOM) failures with long prompts and high concurrency.
+</Note>
+
+## Test Environment
+
+| Item | Value |
+| --- | --- |
+| Hardware | 4 × Ascend 910B3 NPUs |
+| CANN | 9.1.0 |
+| Models | Qwen3.8-27B (BF16), Qwen3.8-27B-W8A8 |
+| Workload | ~128K input tokens, 1K output tokens, 4 concurrent requests, 90% shared-prefix cache hit |
+
+## Long-Context OOM and Tuning
+
+With the reference deployment configuration, both BF16 and W8A8 hit NPU OOM during the long-context serving benchmark:
+
+```yaml
+chunked-prefill-size: -1
+mem-fraction-static: 0.85
+```
+
+Using the following starting point completed all 4 concurrent benchmark requests for both models:
+
+```yaml
+chunked-prefill-size: 8192
+mem-fraction-static: 0.75
+```
+
+For a CLI launch command, add these flags to your existing Qwen3.8-27B deployment command:
+
+```bash
+--chunked-prefill-size 8192 --mem-fraction-static 0.75
+```
+
+### Why This Helps
+
+- `chunked-prefill-size: -1` disables chunked prefill, so a long prompt is processed as one large prefill. At 128K tokens this creates a much higher transient activation-memory peak.
+- `chunked-prefill-size: 8192` bounds the number of prefill tokens processed per chunk, reducing the peak activation memory during long-context prefill.
+- `mem-fraction-static: 0.85` reserves a larger static memory fraction for model weights and the KV cache pool, leaving less headroom for transient prefill activations. Lowering it to `0.75` leaves more headroom for the long-context activation peak.
+
+### Measured Results
+
+With `chunked-prefill-size: 8192` and `mem-fraction-static: 0.75`:
+
+| Metric | BF16 | W8A8 |
+| --- | --- | --- |
+| Successful requests | 4 / 4 | 4 / 4 |
+| Output throughput | 60.54 tok/s | 70.48 tok/s |
+| Mean TPOT | 23.88 ms | 22.43 ms |
+| P95 TPOT | 45.95 ms | 40.99 ms |
+
+## Troubleshooting Long-Context OOM on Ascend 910B
+
+1. If long-context requests OOM with the reference configuration, first enable chunked prefill (`chunked-prefill-size` around `8192` as a starting point) instead of leaving it at `-1`.
+2. If OOM still occurs, lower `mem-fraction-static` from `0.85` toward `0.75` to reserve headroom for prefill activations. This reduces the static KV-cache capacity, so balance it against your required concurrency and context length.
+3. Re-run your target input/output length, concurrency, and prefix-cache-hit workload after each change. The values above are measured starting points for the 128K / 1K / 4-concurrent / 90%-shared-prefix workload on 4 × Ascend 910B3 with CANN 9.1.0, not fixed defaults for every model size or hardware configuration.
