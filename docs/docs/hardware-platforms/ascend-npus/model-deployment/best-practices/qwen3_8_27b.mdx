@@ -61,3 +61,53 @@ With `chunked-prefill-size: 8192` and `mem-fraction-static: 0.75`:
 1. If long-context requests OOM with the reference configuration, first enable chunked prefill (`chunked-prefill-size` around `8192` as a starting point) instead of leaving it at `-1`.
 2. If OOM still occurs, lower `mem-fraction-static` from `0.85` toward `0.75` to reserve headroom for prefill activations. This reduces the static KV-cache capacity, so balance it against your required concurrency and context length.
 3. Re-run your target input/output length, concurrency, and prefix-cache-hit workload after each change. The values above are measured starting points for the 128K / 1K / 4-concurrent / 90%-shared-prefix workload on 4 × Ascend 910B3 with CANN 9.1.0, not fixed defaults for every model size or hardware configuration.
+
+## Long-Context Deployment and Benchmark Protocol
+
+This section records a separate 128K-input serving configuration and benchmark protocol reported for Qwen3.8-27B on Ascend 910B in upstream [#50461](https://github.com/sgl-project/sglang/issues/50461).
+
+### Recommended Service Settings
+
+| Setting | Value |
+| --- | --- |
+| Tensor parallel size | 4 |
+| Attention data parallel size | 1 |
+| `chunked-prefill-size` | `8192` |
+| `max-prefill-tokens` | `8192` |
+| `max-running-requests` | `8` |
+| `max-mamba-cache-size` | `48` |
+| `mamba-radix-cache-strategy` | `extra_buffer` |
+| Decode graph batch sizes | `1 2 4 8` |
+| Speculative decoding | NEXTN, 3 steps, top-k 1, 4 draft tokens |
+| BF16 model state | BF16 weights and BF16 Mamba states |
+| W8A8 model state | ModelSlim W8A8 weights, BF16 KV cache and Mamba states |
+
+With the default BF16 TP4 + attention DP2 configuration, `--max-running-requests 64` does not mean 64 effective concurrent requests: each attention DP worker is limited by its Mamba state cache, and the default KV pool is only about 38,016 tokens, which cannot hold a single 128K-token input. Effective concurrency is jointly limited by the Mamba state cache and the KV pool capacity. For 128K long-context workloads, set TP, attention DP, chunked-prefill size, and Mamba cache size together, then verify the effective concurrency exposed by the server rather than relying on `max-running-requests` alone.
+
+### Standardized Benchmark Protocol
+
+Use the same workload and measurement procedure when comparing BF16 and W8A8 or when tuning scheduling parameters:
+
+- Input length: 128,000 tokens; output length: 1,000 tokens.
+- Shared-prefix ratio: about 90%.
+- Client concurrency: 8; number of requests: 16.
+- Flush the prefix cache before each test and warm up with one request before formal measurement.
+- Record Mean/P95/P99 TTFT, Mean/P95/P99 TPOT, output throughput, successful requests, and actual cache hit rate.
+- Report Mean TPOT and P95 TPOT separately; a run whose Mean TPOT meets the target but whose P95 TPOT is above the target should be described as "mean latency compliant", not as fully meeting the latency target.
+- Preserve the complete launch command, environment variables, server logs, and per-request benchmark results together with the summary table.
+
+### Measured Results
+
+The following results were reported for the workload above using the recommended service settings:
+
+| Metric | BF16 | W8A8 |
+| --- | ---: | ---: |
+| GSM8K accuracy | 197/200, 98.5% | 196/200, 98.0% |
+| Successful requests | 16 / 16 | 16 / 16 |
+| Mean TTFT | 18.969 s | 15.788 s |
+| Mean TPOT | 41.927 ms | 44.208 ms |
+| P95 TPOT | 60.668 ms | 73.176 ms |
+| Output throughput | 127.470 token/s | 131.798 token/s |
+| Actual cache hit rate | 90.35% | 90.35% |
+
+Both variants satisfy the Mean TPOT ≤ 50 ms target. W8A8 improves output throughput by about 3.4% and lowers Mean TTFT, while GSM8K accuracy is 0.5 percentage points lower and P95 TPOT is higher. Because both P95 TPOT values remain above 50 ms, report this result as mean-latency compliant and document the W8A8 accuracy/performance trade-off explicitly.
