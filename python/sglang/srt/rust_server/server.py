@@ -18,6 +18,7 @@ import operator
 import os
 import secrets
 import signal
+import socket
 import threading
 import time
 from array import array
@@ -205,6 +206,38 @@ def _rendezvous_is_loopback(dist_init_addr: Optional[str]) -> bool:
         return _is_loopback(NetworkAddress.parse(dist_init_addr).host)
     except ValueError:
         return False
+
+
+def _local_ip_towards(dist_init_addr: Optional[str]) -> Optional[str]:
+    """Return the local interface address routed towards ``dist_init_addr``.
+
+    A UDP socket ``connect()`` only asks the kernel to choose a route; it sends
+    no packets. The selected source address is on the network the ranks already
+    use to rendezvous, unlike generic interface/default-route enumeration.
+    """
+    if not dist_init_addr:
+        return None
+    try:
+        target = NetworkAddress.parse(dist_init_addr)
+        addrinfos = socket.getaddrinfo(
+            target.host, target.port, socket.AF_UNSPEC, socket.SOCK_DGRAM
+        )
+    except (OSError, ValueError):
+        return None
+    for family, socktype, proto, _canonname, sockaddr in addrinfos:
+        sock = None
+        try:
+            sock = socket.socket(family, socket.SOCK_DGRAM, proto)
+            sock.connect(sockaddr)
+            detected = sock.getsockname()[0]
+        except OSError:
+            continue
+        finally:
+            if sock is not None:
+                sock.close()
+        if detected:
+            return str(detected)
+    return None
 
 
 def drain_notify_name(instance_id: str) -> str:
@@ -489,7 +522,19 @@ class RustServer:
         host = get_serving().host
         if host in ("", "0.0.0.0", "::"):
             # An unspecified bind address is not reachable from another node.
-            detected = get_local_ip_auto(fallback="127.0.0.1")
+            # On multi-node launches, prefer the interface that reaches the
+            # rendezvous address over generic local-IP heuristics.
+            detected = None
+            parallel = get_parallel()
+            explicit_host_ip = os.getenv("SGLANG_HOST_IP", "") or os.getenv(
+                "HOST_IP", ""
+            )
+            if getattr(parallel, "nnodes", 1) > 1 and not explicit_host_ip:
+                detected = _local_ip_towards(
+                    getattr(parallel, "dist_init_addr", None)
+                )
+            if not detected:
+                detected = get_local_ip_auto(fallback="127.0.0.1")
             if (
                 host == "0.0.0.0"
                 and NetworkAddress(detected, 0).is_ipv6
@@ -519,19 +564,23 @@ class RustServer:
             return []
         bind_host = get_serving().host
         host = cls._advertised_host()
+        parallel = get_parallel()
+        nnodes = getattr(parallel, "nnodes", 1)
+        dist_init_addr = getattr(parallel, "dist_init_addr", None)
         # Nodes that rendezvous on loopback share this machine, so a loopback
-        # listener reaches them; otherwise it is a likely misconfiguration.
-        if get_parallel().nnodes > 1 and _is_loopback(host):
-            dist_init_addr = get_parallel().dist_init_addr
-            if not _rendezvous_is_loopback(dist_init_addr):
-                logger.warning(
-                    "SGLANG_RUST_SERVER: this rank listens on loopback %r but the "
-                    "%d nodes rendezvous at %r; a node on another machine cannot "
-                    "reach this rank's control endpoint",
-                    host,
-                    get_parallel().nnodes,
-                    dist_init_addr,
-                )
+        # listener reaches them. Otherwise publishing it misroutes control
+        # requests to another listener at the same node-local port offset.
+        loopback_error = None
+        if (
+            nnodes > 1
+            and _is_loopback(host)
+            and not _rendezvous_is_loopback(dist_init_addr)
+        ):
+            loopback_error = (
+                f"{nnodes} nodes rendezvous at {dist_init_addr!r}, but this rank "
+                f"advertises loopback host {host!r}; set --host or "
+                "SGLANG_HOST_IP to a reachable address"
+            )
         config = None
         if hosts_listener:
             port = get_serving().port + cls._port_offset()
@@ -557,6 +606,15 @@ class RustServer:
                     f"but advertises {address.to_url()}; set --host to :: or "
                     "SGLANG_HOST_IP to an IPv4 address"
                 )
+            if loopback_error is not None:
+                message = (
+                    f"DP rank {config['dp_rank']} advertises loopback endpoint "
+                    f"{address.to_url()}: {loopback_error}"
+                )
+                if "address_error" in config:
+                    config["address_error"] += f"; {message}"
+                else:
+                    config["address_error"] = message
         gathered = get_parallel().world_group.all_gather_object(config)
         table = sorted(
             (entry for entry in gathered if entry is not None),
