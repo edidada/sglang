@@ -2125,6 +2125,20 @@ class TokenizerMetricsCollector(_StatLoggerDIMixin):
             buckets=bucket_e2e_request_latency,
         )
 
+        self.histogram_tokenizer_duration = Histogram(
+            name="sglang:tokenizer_duration_seconds",
+            documentation="Histogram of request tokenization duration in seconds.",
+            labelnames=labels.keys(),
+            buckets=bucket_time_to_first_token,
+        )
+
+        self.histogram_api_server_dispatch_duration = Histogram(
+            name="sglang:api_server_dispatch_duration_seconds",
+            documentation="Histogram of API server dispatch duration in seconds.",
+            labelnames=labels.keys(),
+            buckets=bucket_time_to_first_token,
+        )
+
     def emit_startup_time(self, startup_time: Mapping[str, Any]) -> None:
         for phase in (
             "load_weight",
@@ -2211,6 +2225,16 @@ class TokenizerMetricsCollector(_StatLoggerDIMixin):
         self.histogram_time_to_first_token.labels(
             **labels, is_streaming="true" if stream else "false"
         ).observe(value)
+
+    def observe_tokenizer_duration(self, labels: Dict[str, str], value: float):
+        self.histogram_tokenizer_duration.labels(**labels).observe(float(value))
+
+    def observe_api_server_dispatch_duration(
+        self, labels: Dict[str, str], value: float
+    ):
+        self.histogram_api_server_dispatch_duration.labels(**labels).observe(
+            float(value)
+        )
 
     def observe_inter_token_latency(
         self, labels: Dict[str, str], internval: float, num_new_tokens: int

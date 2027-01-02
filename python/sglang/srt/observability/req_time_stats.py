@@ -512,6 +512,19 @@ class APIServerReqTimeStats(ReqTimeStatsBase):
     def get_first_token_latency(self):
         return self.first_token_time - self.created_time
 
+    def get_tokenizer_duration(self) -> Optional[float]:
+        if self.created_time <= 0.0 or self.tokenize_finish_time < self.created_time:
+            return None
+        return self.tokenize_finish_time - self.created_time
+
+    def get_api_server_dispatch_duration(self) -> Optional[float]:
+        if (
+            self.api_server_dispatch_time <= 0.0
+            or self.api_server_dispatch_finish_time < self.api_server_dispatch_time
+        ):
+            return None
+        return self.api_server_dispatch_finish_time - self.api_server_dispatch_time
+
     def get_e2e_latency(self):
         return self.finished_time - self.created_time
 

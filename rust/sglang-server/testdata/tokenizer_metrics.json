@@ -390,6 +390,64 @@
         1800.0,
         2400.0
       ]
+    },
+    {
+      "name": "sglang:tokenizer_duration_seconds",
+      "kind": "histogram",
+      "documentation": "Histogram of request tokenization duration in seconds.",
+      "labelnames": [
+        "model_name",
+        "engine_type"
+      ],
+      "buckets": [
+        0.1,
+        0.2,
+        0.4,
+        0.6,
+        0.8,
+        1.0,
+        2.0,
+        4.0,
+        6.0,
+        8.0,
+        10.0,
+        20.0,
+        40.0,
+        60.0,
+        80.0,
+        100.0,
+        200.0,
+        400.0
+      ]
+    },
+    {
+      "name": "sglang:api_server_dispatch_duration_seconds",
+      "kind": "histogram",
+      "documentation": "Histogram of API server dispatch duration in seconds.",
+      "labelnames": [
+        "model_name",
+        "engine_type"
+      ],
+      "buckets": [
+        0.1,
+        0.2,
+        0.4,
+        0.6,
+        0.8,
+        1.0,
+        2.0,
+        4.0,
+        6.0,
+        8.0,
+        10.0,
+        20.0,
+        40.0,
+        60.0,
+        80.0,
+        100.0,
+        200.0,
+        400.0
+      ]
     }
   ]
 }

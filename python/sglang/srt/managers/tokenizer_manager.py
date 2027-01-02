@@ -382,6 +382,7 @@ class ReqState:
     # The latest stats the scheduler sent; see RequestOutputStats for when.
     request_stats: Optional[RequestOutputStats] = None
     ttft_observed: bool = False
+    stage_metrics_observed: bool = False
 
     dispatched: bool = False
     # The DP rank the request counts toward in ``unsent_to_ranks`` until it is
@@ -5600,6 +5601,31 @@ class TokenizerManager(TokenizerControlMixin, TokenizerManagerScoreMixin):
             or obj.sampling_params.get("structural_tag", None)
         )
 
+    def _observe_request_stage_metrics(
+        self, state: ReqState, labels: Dict[str, str]
+    ) -> None:
+        if getattr(state, "stage_metrics_observed", False):
+            return
+        state.stage_metrics_observed = True
+        obj = state.obj
+        if not getattr(obj, "log_metrics", True) or has_health_check_rid(
+            getattr(obj, "rid", None)
+        ):
+            return
+        time_stats = state.time_stats
+        tokenizer_duration = getattr(
+            time_stats, "get_tokenizer_duration", lambda: None
+        )()
+        if tokenizer_duration is not None:
+            self.metrics_collector.observe_tokenizer_duration(labels, tokenizer_duration)
+        dispatch_duration = getattr(
+            time_stats, "get_api_server_dispatch_duration", lambda: None
+        )()
+        if dispatch_duration is not None:
+            self.metrics_collector.observe_api_server_dispatch_duration(
+                labels, dispatch_duration
+            )
+
     def collect_metrics(
         self,
         state: ReqState,
@@ -5621,6 +5647,7 @@ class TokenizerManager(TokenizerControlMixin, TokenizerManagerScoreMixin):
             priority = getattr(state.obj, "priority", None)
             if priority is not None:
                 labels["priority"] = str(priority)
+        self._observe_request_stage_metrics(state, labels)
         finish_type = (recv_obj.finished_reasons[i] or {}).get("type")
         if not state.ttft_observed:
             # PD prefill workers never observe TTFT, so they never reach ITL.

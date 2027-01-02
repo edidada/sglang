@@ -1328,6 +1328,9 @@ mod tests {
         // Startup phases are reported to the main process, not the frontend.
         "sglang:startup_time_seconds",
         "sglang:startup_cuda_graph_time_seconds",
+        // This frontend does not receive tokenizer/dispatch phase timestamps.
+        "sglang:tokenizer_duration_seconds",
+        "sglang:api_server_dispatch_duration_seconds",
     ];
 
     fn fixture() -> Fixture {
