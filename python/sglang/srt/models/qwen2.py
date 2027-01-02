@@ -627,15 +627,105 @@ class Qwen2ForCausalLM(nn.Module):
     def end_layer(self):
         return self.model.end_layer
 
+    def begin_full_weight_load(self) -> None:
+        """Reset completeness tracking before a full checkpoint load."""
+        if type(self) is not Qwen2ForCausalLM:
+            return
+        self._track_full_weight_load = True
+        self._loaded_weight_names: set[str] = set()
+        self._loaded_checkpoint_names: set[str] = set()
+
+    def validate_loaded_weights(self) -> None:
+        """Reject checkpoints that leave Qwen2 parameters uninitialized."""
+        if type(self) is not Qwen2ForCausalLM or not getattr(
+            self, "_track_full_weight_load", False
+        ):
+            return
+        self._track_full_weight_load = False
+        if getattr(self, "quant_config", None) is not None:
+            # Quantized loaders synthesize or remap some tensors after loading.
+            return
+
+        expected_params = [name for name, _ in self.named_parameters()]
+        missing_params = sorted(
+            name for name in expected_params if name not in self._loaded_weight_names
+        )
+        if missing_params:
+            raise ValueError(
+                "Following weights were not initialized from checkpoint: "
+                f"{missing_params[:8]}"
+                + (
+                    f" (and {len(missing_params) - 8} more)"
+                    if len(missing_params) > 8
+                    else ""
+                )
+            )
+
+        missing_shards = []
+        fused_sources = (
+            (".qkv_proj.", ("q_proj", "k_proj", "v_proj")),
+            (".gate_up_proj.", ("gate_proj", "up_proj")),
+        )
+        for param_name in expected_params:
+            for fused_marker, sources in fused_sources:
+                if fused_marker not in param_name:
+                    continue
+                source_names = [
+                    param_name.replace(fused_marker, f".{source}.")
+                    for source in sources
+                ]
+                # A checkpoint may store the fused tensor directly. Only require
+                # all source shards when at least one shard was consumed.
+                if not any(
+                    source in self._loaded_checkpoint_names
+                    for source in source_names
+                ):
+                    continue
+                missing_shards.extend(
+                    source
+                    for source in source_names
+                    if source not in self._loaded_checkpoint_names
+                )
+        if missing_shards:
+            missing_shards = sorted(set(missing_shards))
+            raise ValueError(
+                "Following checkpoint weights were not applied to fused "
+                f"parameters: {missing_shards[:8]}"
+                + (
+                    f" (and {len(missing_shards) - 8} more)"
+                    if len(missing_shards) > 8
+                    else ""
+                )
+            )
+
     @supports_quantized_rl_reload
     def load_weights(self, weights: Iterable[Tuple[str, torch.Tensor]]):
         from sglang.srt.environ import envs
 
-        if envs.SGLANG_ENABLE_WEIGHT_LOADER_V2.get():
-            return self._load_weights_v2(weights)
-        return self._legacy_load_weights(weights)
+        tracking = type(self) is Qwen2ForCausalLM and getattr(
+            self, "_track_full_weight_load", False
+        )
+        if tracking:
+            checkpoint_names = self._loaded_checkpoint_names
 
-    def _legacy_load_weights(self, weights: Iterable[Tuple[str, torch.Tensor]]):
+            def _record_checkpoint_names():
+                for name, tensor in weights:
+                    checkpoint_names.add(name)
+                    yield name, tensor
+
+            weights = _record_checkpoint_names()
+
+        if envs.SGLANG_ENABLE_WEIGHT_LOADER_V2.get():
+            loaded = self._load_weights_v2(weights)
+        else:
+            loaded = self._legacy_load_weights(weights)
+        if tracking:
+            self._loaded_weight_names = set(loaded or ())
+        return loaded
+
+    def _legacy_load_weights(
+        self, weights: Iterable[Tuple[str, torch.Tensor]]
+    ) -> set[str]:
         stacked_params_mapping = [
             # (param_name, shard_name, shard_id)
             ("qkv_proj", "q_proj", "q"),
@@ -645,6 +735,7 @@ class Qwen2ForCausalLM(nn.Module):
             ("gate_up_proj", "up_proj", 1),
         ]
 
+        loaded: set[str] = set()
         params_dict = dict(self.named_parameters())
         for name, loaded_weight in weights:
             layer_id = get_layer_id(name)
@@ -668,6 +759,7 @@ class Qwen2ForCausalLM(nn.Module):
                             param, "weight_loader", default_weight_loader
                         )
                         weight_loader(param, loaded_weight)
+                        loaded.add("lm_head.weight")
 
             if "rotary_emb.inv_freq" in name or "projector" in name:
                 continue
@@ -690,6 +782,7 @@ class Qwen2ForCausalLM(nn.Module):
                 param = params_dict[mapped_name]
                 weight_loader = param.weight_loader
                 weight_loader(param, loaded_weight, shard_id)
+                loaded.add(mapped_name)
                 break
             else:
                 # Skip loading extra bias for GPTQ models.
@@ -702,8 +795,10 @@ class Qwen2ForCausalLM(nn.Module):
                         param, "weight_loader", default_weight_loader
                     )
                     weight_loader(param, loaded_weight)
+                    loaded.add(name)
                 else:
                     logger.warning(f"Parameter {name} not found in params_dict")
+        return loaded
 
     def _load_weights_v2(self, weights: Iterable[Tuple[str, torch.Tensor]]) -> set[str]:
         """AutoWeightsLoader-based weight loading.
