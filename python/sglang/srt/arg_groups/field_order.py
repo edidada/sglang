@@ -526,7 +526,6 @@ POSITIONAL_FIELD_ORDER = (
     "watermark_key",
     "watermark_key_b",
     "watermark_context_window",
-    "watermark_max_contexts",
     "watermark_mixing_probability",
     "watermark_max_probability",
     "watermark_default_enabled",
@@ -647,5 +646,6 @@ POSITIONAL_FIELD_ORDER = (
     "disaggregation_decode_admission_max_wait_ms",
     "hicache_mamba_dtype",
     "elastic_ep_live_scale",
+    "watermark_max_contexts",
 )
 # fmt: on
