@@ -1,7 +1,7 @@
 # SGLang 待解决 issue 候选池（只含 open 且无关联 PR）
 
 - 扫描时间：2027-01-02（GitHub API 实时扫描 `sgl-project/sglang`）
-- 扫描结果：上游 open issue **1290** 个；其中已有关联 PR **756** 个（已归档为 `docs/issue-<编号>.md`，见 [`issue-solved-and-pr-index.md`](./issue-solved-and-pr-index.md)）；**真正待解决（open 且无关联 PR）530 个**（扫描时 534 个，已修复归档 #60086、#49230、#56521、#59934），全部列在本文件第 2 节。
+- 扫描结果：上游 open issue **1290** 个；其中已有关联 PR **756** 个（已归档为 `docs/issue-<编号>.md`，见 [`issue-solved-and-pr-index.md`](./issue-solved-and-pr-index.md)）；**真正待解决（open 且无关联 PR）529 个**（扫描时 534 个，已修复归档 #60086、#49230、#56521、#59934、#54272），全部列在本文件第 2 节。
 - 已解决/已有 PR 的 issue 不再进入定时任务取号池，避免重复解决；定时任务每轮仍需用 `gh issue view` / GraphQL 复核候选是否仍为 open、无 assignee、无新关联 PR。
 
 ## 0. 定时任务执行流程（每轮解决一个，参考 #63425）
@@ -81,9 +81,11 @@
 | 58 | [#59016](https://github.com/sgl-project/sglang/issues/59016) | [Tracking] Unify chat rendering, tokenization, and reasoning state on sglang-processor | 无 | 2026-12-31 |
 | 59 | [#57870](https://github.com/sgl-project/sglang/issues/57870) | [RFC] Use XGrammar to draft tokens for structured outputs (GaaD) | 无 | 2026-12-18 |
 
-## 2. 完整待解决候选池（530 个，open 且无关联 PR）
+## 2. 完整待解决候选池（529 个，open 且无关联 PR）
 
 > 2027-01-02 定时轮复核跳过记录：优先队列中多项因已有活跃 PR 或属硬件/RFC/大功能类而跳过，例如 #55434（PR #55449/#60317）、#53079（#53080）、#51677（#51573 已合并）、#51316（#51560）、#48465（#48466）、#48080（#58761 等）、#40903（#46845）、#62325（#62394）；#63295 Apple MLX 专属，#62282 Rust/性能，#61878 CUDA/Triton 文档，#59601 arm64 C++，#57730 CUDA kernel，#51218 legacy Rust gateway 已移除，#49256 当前主分支已有控制消息异常边界。另 #40835 评论区指出上游有 open PR #42937/#44704，尽管 `closedByPullRequestsReferences` 为空也已判定跳过，并回退本轮误做的尝试。最终从完整候选池选取纯 Python/CPU 可单测的 #49230（仅有一个未合并的 closed draft PR #49231，无活跃 PR/assignee）。
+
+> 2027-01-02 后续定时轮跳过记录：优先/完整池复核 #48336（OPEN PR #48645/#53126）、#45841（评论区指出 OPEN PR #51454）、#47409（comments 指出当前 main 上 `dp_rank` 已非 None，无法复现）、#49366（主线 commit `6328505dba` 已修复）；另 #55994（OPEN PR #59014）、#55739（OPEN PR #55890）、#57059（OPEN PR #61367/#60983）等已有活跃 PR。最终采用 open、无 assignee、无活跃关联 PR 且纯 CPU 可测的 #54272（Gumbel 水印上下文预算可配置；历史 PR #54372 已关闭未合并）。
 
 | Issue | 标题 | 标签 | 更新时间 |
 |---|---|---|---|
@@ -281,7 +283,6 @@
 | [#54418](https://github.com/sgl-project/sglang/issues/54418) | [RFC] DeepSeek-V4.1 on SM80 (A100/A800) | 无 | 2026-12-05 |
 | [#54347](https://github.com/sgl-project/sglang/issues/54347) | [DSV4] DeepSeekV4TokenToKVPool has no move_kv_cache: generic speculative accept-move (model-free NGRAM) dies at first verify | 无 | 2026-12-01 |
 | [#54290](https://github.com/sgl-project/sglang/issues/54290) | [Bug] Baichuan2-13B-Base silently drops ALiBi on CUDA under default attention selection | 无 | 2026-12-01 |
-| [#54272](https://github.com/sgl-project/sglang/issues/54272) | [Feature] Gumbel watermarking stops after 4096 distinct contexts | 无 | 2026-12-01 |
 | [#54259](https://github.com/sgl-project/sglang/issues/54259) | Nvidia Collaboration Roadmap (2026 Q4 / 2027 Q1) | 无 | 2026-12-17 |
 | [#54232](https://github.com/sgl-project/sglang/issues/54232) | [Feature / Regression] sgl-router does not support TLS encrypted communication to sglang AI inference but was supported on sgl-model-gateway | 无 | 2026-12-04 |
 | [#54161](https://github.com/sgl-project/sglang/issues/54161) | [Bug] Device memory outside the KV/mamba pool grows monotonically on a hybrid Mamba/GDN embedding server (v0.5.23); only a restart reclaims it | 无 | 2026-12-29 |
@@ -620,7 +621,7 @@
 
 ## 3. 已解决 / 已有 PR 归档
 
-- 本 fork 已修复并验证：#63425 → [`issue-63425.md`](./issue-63425.md)；#60086 → [`issue-60086.md`](./issue-60086.md)（设计 `b59f8af12b`、修复 `08cdb570d4`、EDIDADA CI run `53187201688` success）；#49230 → [`issue-49230.md`](./issue-49230.md)（设计 `41ef4e3b2d`、修复+测试 `e8a36da375`、EDIDADA CI run `53200568784` success）；#56521 → [`issue-56521.md`](./issue-56521.md)（设计 `b062490142`、修复+测试 `0cf1244464`、测试桩修正 `ecbbf5bc65`、EDIDADA CI run `53212511919` success）；#59934 → [`issue-59934.md`](./issue-59934.md)（设计 `e4f3314e36`、修复+测试 `39af438c34`、测试桩兼容 `2b43174cb7`、EDIDADA CI run `53221076362` success）
+- 本 fork 已修复并验证：#63425 → [`issue-63425.md`](./issue-63425.md)；#60086 → [`issue-60086.md`](./issue-60086.md)（设计 `b59f8af12b`、修复 `08cdb570d4`、EDIDADA CI run `53187201688` success）；#49230 → [`issue-49230.md`](./issue-49230.md)（设计 `41ef4e3b2d`、修复+测试 `e8a36da375`、EDIDADA CI run `53200568784` success）；#56521 → [`issue-56521.md`](./issue-56521.md)（设计 `b062490142`、修复+测试 `0cf1244464`、测试桩修正 `ecbbf5bc65`、EDIDADA CI run `53212511919` success）；#59934 → [`issue-59934.md`](./issue-59934.md)（设计 `e4f3314e36`、修复+测试 `39af438c34`、测试桩兼容 `2b43174cb7`、EDIDADA CI run `53221076362` success）；#54272 → [`issue-54272.md`](./issue-54272.md)（设计 `ec62482726`、修复+测试 `0d023903b4`、字段顺序兼容 `6efa07d5bc`、测试断言修正 `f2fadefd93`、EDIDADA CI run `53233935982` success）
 - 上游已合并 PR 的 issue（10 个）：[#63766](./issue-63766.md)、[#60314](./issue-60314.md)、[#63391](./issue-63391.md)、[#63374](./issue-63374.md)、[#59843](./issue-59843.md)、[#59129](./issue-59129.md)、[#60366](./issue-60366.md)、[#62712](./issue-62712.md)、[#62938](./issue-62938.md)、[#62316](./issue-62316.md)
 - 上游 open 且已有 PR 的 issue：756 个（含 #63425，其中 755 个已生成阅读笔记）；全部索引见 [`issue-solved-and-pr-index.md`](./issue-solved-and-pr-index.md)
 
@@ -628,5 +629,5 @@
 
 - 只收录上游 `sgl-project/sglang` 仍为 OPEN 的 issue；CLOSED 且已合并不进入待解决池。
 - 通过 GitHub GraphQL `closedByPullRequestsReferences` 检查关联 PR；只要存在任何关联 PR（无论 open/closed/merged）就不进入待解决池（已有 PR 的 issue 见阅读笔记，是否真正解决看 PR 是否 merged）。
-- 扫描时全量 open issue 1290 个，其中 756 个有关联 PR，534 个无关联 PR，全部 534 个列入第 2 节，未人为截断；2027-01-02 已修复归档 #60086、#49230、#56521、#59934 后当前待解决候选为 530 个。
+- 扫描时全量 open issue 1290 个，其中 756 个有关联 PR，534 个无关联 PR，全部 534 个列入第 2 节，未人为截断；2027-01-02 已修复归档 #60086、#49230、#56521、#59934、#54272 后当前待解决候选为 529 个。
 
