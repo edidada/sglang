@@ -3,11 +3,11 @@
 本索引对应 `docs/issue-<编号>.md` 系列阅读笔记，面向 SGLang 新手：每篇包含问题原文摘要、关联 PR 与 commit、改动文件/关键 diff、核心修复思路、测试方式与结果，以及本次改动涉及的 Python 核心/高级特性。
 
 - 生成日期：2027-01-02（GitHub API 实时扫描）
-- 总数：**775** 篇（本 fork 已验证解决 **10** 个 + 上游已合并 PR 的已解决 issue **10** 个 + 上游 open 且已有关联 PR 的 issue **755** 篇；其中 #63425 保留本 fork 的人工解决报告，不重复生成）
+- 总数：**776** 篇（本 fork 已验证解决 **11** 个 + 上游已合并 PR 的已解决 issue **10** 个 + 上游 open 且已有关联 PR 的 issue **755** 篇；其中 #63425 保留本 fork 的人工解决报告，不重复生成）
 - 状态说明：`已合并 PR` 表示上游已合并（合并时通过评审/CI）；`PR open` 表示已有人提交 PR 但尚未合并，不能视为已解决；所有判断均以扫描时的 PR 状态为准，后续可能变化。
 - 完整候选/待解决池：见 [`docs/issue-candidates.md`](./issue-candidates.md)
 
-## 1. 本 fork 已验证解决（10 篇）
+## 1. 本 fork 已验证解决（11 篇）
 
 | Issue | 标题 | 修复/验证 | 文档 |
 |---|---|---|---|
@@ -21,6 +21,7 @@
 | [#51835](https://github.com/sgl-project/sglang/issues/51835) | SGLang: max_new_tokens and n have no server-side upper bounds, so one request can monopolize the scheduler | 设计 `d095dc7fbc`；修复+测试 `e84b779b25`；EDIDADA CI run `53246441523` success；未向上游提 PR | [issue-51835.md](./issue-51835.md) |
 | [#55882](https://github.com/sgl-project/sglang/issues/55882) | [Bug] Model loads successfully when the checkpoint is missing tensors | 设计 `86aa26f80f`；修复+测试 `620d59407a`；闭包修复 `d62ab33eff`；EDIDADA CI run `53256849525` success；未向上游提 PR | [issue-55882.md](./issue-55882.md) |
 | [#47509](https://github.com/sgl-project/sglang/issues/47509) | [Bug] rust-server: gather_server_endpoints can advertise a loopback or unroutable address to other nodes, and only warns | 设计 `404e495e52`；修复+测试 `87cb251a33`；EDIDADA CI run `53261679777` success；未向上游提 PR | [issue-47509.md](./issue-47509.md) |
+| [#45841](https://github.com/sgl-project/sglang/issues/45841) | [Feature] Treat max_tokens as an upper bound when the prompt fits the context | 设计 `ba00813dbf`；修复+测试 `ee7964c858`；错误文案兼容 `9cc8d0c98d`；EDIDADA CI run `53271017973` success；未向上游提 PR | [issue-45841.md](./issue-45841.md) |
 
 ## 2. 上游已合并 PR 的已解决 issue（10 篇）
 
