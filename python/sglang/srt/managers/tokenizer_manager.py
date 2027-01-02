@@ -367,6 +367,32 @@ _INCREMENTAL_STREAMING_META_INFO_KEYS = (
 )
 
 
+def _observe_request_stage_metrics(
+    metrics_collector, state, labels: Dict[str, str]
+) -> None:
+    if getattr(state, "stage_metrics_observed", False):
+        return
+    state.stage_metrics_observed = True
+    obj = state.obj
+    if not getattr(obj, "log_metrics", True) or has_health_check_rid(
+        getattr(obj, "rid", None)
+    ):
+        return
+    time_stats = state.time_stats
+    tokenizer_duration = getattr(
+        time_stats, "get_tokenizer_duration", lambda: None
+    )()
+    if tokenizer_duration is not None:
+        metrics_collector.observe_tokenizer_duration(labels, tokenizer_duration)
+    dispatch_duration = getattr(
+        time_stats, "get_api_server_dispatch_duration", lambda: None
+    )()
+    if dispatch_duration is not None:
+        metrics_collector.observe_api_server_dispatch_duration(
+            labels, dispatch_duration
+        )
+
+
 @dataclasses.dataclass
 class ReqState:
     """Store the state a request."""
@@ -5601,31 +5627,6 @@ class TokenizerManager(TokenizerControlMixin, TokenizerManagerScoreMixin):
             or obj.sampling_params.get("structural_tag", None)
         )
 
-    def _observe_request_stage_metrics(
-        self, state: ReqState, labels: Dict[str, str]
-    ) -> None:
-        if getattr(state, "stage_metrics_observed", False):
-            return
-        state.stage_metrics_observed = True
-        obj = state.obj
-        if not getattr(obj, "log_metrics", True) or has_health_check_rid(
-            getattr(obj, "rid", None)
-        ):
-            return
-        time_stats = state.time_stats
-        tokenizer_duration = getattr(
-            time_stats, "get_tokenizer_duration", lambda: None
-        )()
-        if tokenizer_duration is not None:
-            self.metrics_collector.observe_tokenizer_duration(labels, tokenizer_duration)
-        dispatch_duration = getattr(
-            time_stats, "get_api_server_dispatch_duration", lambda: None
-        )()
-        if dispatch_duration is not None:
-            self.metrics_collector.observe_api_server_dispatch_duration(
-                labels, dispatch_duration
-            )
-
     def collect_metrics(
         self,
         state: ReqState,
@@ -5647,7 +5648,7 @@ class TokenizerManager(TokenizerControlMixin, TokenizerManagerScoreMixin):
             priority = getattr(state.obj, "priority", None)
             if priority is not None:
                 labels["priority"] = str(priority)
-        self._observe_request_stage_metrics(state, labels)
+        _observe_request_stage_metrics(self.metrics_collector, state, labels)
         finish_type = (recv_obj.finished_reasons[i] or {}).get("type")
         if not state.ttft_observed:
             # PD prefill workers never observe TTFT, so they never reach ITL.
