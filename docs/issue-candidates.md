@@ -1,7 +1,7 @@
 # SGLang 待解决 issue 候选池（只含 open 且无关联 PR）
 
 - 扫描时间：2027-01-02（GitHub API 实时扫描 `sgl-project/sglang`）
-- 扫描结果：上游 open issue **1290** 个；其中已有关联 PR **756** 个（已归档为 `docs/issue-<编号>.md`，见 [`issue-solved-and-pr-index.md`](./issue-solved-and-pr-index.md)）；**真正待解决（open 且无关联 PR）529 个**（扫描时 534 个，已修复归档 #60086、#49230、#56521、#59934、#54272），全部列在本文件第 2 节。
+- 扫描结果：上游 open issue **1290** 个；其中已有关联 PR **756** 个（已归档为 `docs/issue-<编号>.md`，见 [`issue-solved-and-pr-index.md`](./issue-solved-and-pr-index.md)）；**真正待解决（open 且无关联 PR）528 个**（扫描时 534 个，已修复归档 #60086、#49230、#56521、#59934、#54272、#58770），全部列在本文件第 2 节。
 - 已解决/已有 PR 的 issue 不再进入定时任务取号池，避免重复解决；定时任务每轮仍需用 `gh issue view` / GraphQL 复核候选是否仍为 open、无 assignee、无新关联 PR。
 
 ## 0. 定时任务执行流程（每轮解决一个，参考 #63425）
@@ -17,7 +17,7 @@
 6. 成功后，把问题、commit、修复文件、核心思路、测试方式与 CI success 结果回写到 `docs/issue-<编号>.md`，将该 issue 从本候选池移到已解决归档，并更新 `docs/issue-solved-and-pr-index.md`；提交 push（docs-only 可 `[skip ci]`）。同时到上游 issue 评论/核对（只读查询为主，除非用户明确要求，不向未授权上游仓库直接提 PR）。
 7. 若 issue 已被他人认领、已有 PR、无法复现或涉及平台无法在 CPU 测试，标记为跳过并继续下一个；每轮只解决一个编号。
 
-## 1. 优先取号队列（60 个，按“更可能在 CPU 修复”排序）
+## 1. 优先取号队列（58 个，按“更可能在 CPU 修复”排序）
 
 | 序号 | Issue | 标题 | 标签 | 更新时间 |
 |---|---|---|---|---|
@@ -28,7 +28,6 @@
 | 5 | [#59601](https://github.com/sgl-project/sglang/issues/59601) | [Bug] arm64-cpu: SIGSEGV in init_cpu_threads_env() when numa_node_of_cpu() returns -1 (Docker Desktop / non-NUMA VMs) | 无 | 2026-12-19 |
 | 6 | [#59522](https://github.com/sgl-project/sglang/issues/59522) | [Feature] DeepEP v2: should SGLANG_DEEPEP_V2_NUM_MAX_DISPATCH_TOKENS_PER_RANK auto-derive its default instead of a flat 128? | 无 | 2026-12-19 |
 | 7 | [#58900](https://github.com/sgl-project/sglang/issues/58900) | [Feature] Upstream native Nemotron-Labs-Sigma inference support | 无 | 2026-12-17 |
-| 8 | [#58770](https://github.com/sgl-project/sglang/issues/58770) | [Bug] [InferHunt] `chat_parsing/response_parser._coerce` silently rounds >2^53 whole-number decimals (e.g. `9007199254740993.0` -> `9007199254740992`) for `integer` schemas | 无 | 2026-12-29 |
 | 9 | [#58539](https://github.com/sgl-project/sglang/issues/58539) | [Feature] decisions: Qwen4 opens many answers with a bold marker, so first-token label scoring loses that mass (yes/no, choice); plus measured cold / cache-hit / batched variance | 无 | 2026-12-15 |
 | 10 | [#57730](https://github.com/sgl-project/sglang/issues/57730) | [Bug] dsv4_request_window_copy: aliased overlapping copy CTA data race, negative-slot OOB read/write, ignored commit strides, and missing validation | 无 | 2026-12-23 |
 | 11 | [#57332](https://github.com/sgl-project/sglang/issues/57332) | [Bug] benchmark: --max-concurrency excludes client queueing from TTFT/E2E/goodput | 无 | 2026-12-12 |
@@ -81,7 +80,7 @@
 | 58 | [#59016](https://github.com/sgl-project/sglang/issues/59016) | [Tracking] Unify chat rendering, tokenization, and reasoning state on sglang-processor | 无 | 2026-12-31 |
 | 59 | [#57870](https://github.com/sgl-project/sglang/issues/57870) | [RFC] Use XGrammar to draft tokens for structured outputs (GaaD) | 无 | 2026-12-18 |
 
-## 2. 完整待解决候选池（529 个，open 且无关联 PR）
+## 2. 完整待解决候选池（528 个，open 且无关联 PR）
 
 > 2027-01-02 定时轮复核跳过记录：优先队列中多项因已有活跃 PR 或属硬件/RFC/大功能类而跳过，例如 #55434（PR #55449/#60317）、#53079（#53080）、#51677（#51573 已合并）、#51316（#51560）、#48465（#48466）、#48080（#58761 等）、#40903（#46845）、#62325（#62394）；#63295 Apple MLX 专属，#62282 Rust/性能，#61878 CUDA/Triton 文档，#59601 arm64 C++，#57730 CUDA kernel，#51218 legacy Rust gateway 已移除，#49256 当前主分支已有控制消息异常边界。另 #40835 评论区指出上游有 open PR #42937/#44704，尽管 `closedByPullRequestsReferences` 为空也已判定跳过，并回退本轮误做的尝试。最终从完整候选池选取纯 Python/CPU 可单测的 #49230（仅有一个未合并的 closed draft PR #49231，无活跃 PR/assignee）。
 
@@ -176,7 +175,6 @@
 | [#58941](https://github.com/sgl-project/sglang/issues/58941) | [CI] Approved fork-PR workflow runs (including required Lint) sometimes stay queued with zero jobs | ci | 2026-12-17 |
 | [#58919](https://github.com/sgl-project/sglang/issues/58919) | [Feature] [HiCache] Support buffer_only with DCP for L3 storage | 无 | 2026-12-17 |
 | [#58900](https://github.com/sgl-project/sglang/issues/58900) | [Feature] Upstream native Nemotron-Labs-Sigma inference support | 无 | 2026-12-17 |
-| [#58770](https://github.com/sgl-project/sglang/issues/58770) | [Bug] [InferHunt] `chat_parsing/response_parser._coerce` silently rounds >2^53 whole-number decimals (e.g. `9007199254740993.0` -> `9007199254740992`) for `integer` schemas | 无 | 2026-12-29 |
 | [#58699](https://github.com/sgl-project/sglang/issues/58699) | [Roadmap][PD Disaggregation] Deferred Decode KV Allocation & Late Decode DP Placement (prefill_start + Router-Level Handoff) | 无 | 2026-12-31 |
 | [#58594](https://github.com/sgl-project/sglang/issues/58594) | [RFC] [NPU] Enable Ascend kernel evaluation with SGLang's RSI forward hot reload plugin | 无 | 2026-12-16 |
 | [#58539](https://github.com/sgl-project/sglang/issues/58539) | [Feature] decisions: Qwen4 opens many answers with a bold marker, so first-token label scoring loses that mass (yes/no, choice); plus measured cold / cache-hit / batched variance | 无 | 2026-12-15 |
@@ -621,7 +619,7 @@
 
 ## 3. 已解决 / 已有 PR 归档
 
-- 本 fork 已修复并验证：#63425 → [`issue-63425.md`](./issue-63425.md)；#60086 → [`issue-60086.md`](./issue-60086.md)（设计 `b59f8af12b`、修复 `08cdb570d4`、EDIDADA CI run `53187201688` success）；#49230 → [`issue-49230.md`](./issue-49230.md)（设计 `41ef4e3b2d`、修复+测试 `e8a36da375`、EDIDADA CI run `53200568784` success）；#56521 → [`issue-56521.md`](./issue-56521.md)（设计 `b062490142`、修复+测试 `0cf1244464`、测试桩修正 `ecbbf5bc65`、EDIDADA CI run `53212511919` success）；#59934 → [`issue-59934.md`](./issue-59934.md)（设计 `e4f3314e36`、修复+测试 `39af438c34`、测试桩兼容 `2b43174cb7`、EDIDADA CI run `53221076362` success）；#54272 → [`issue-54272.md`](./issue-54272.md)（设计 `ec62482726`、修复+测试 `0d023903b4`、字段顺序兼容 `6efa07d5bc`、测试断言修正 `f2fadefd93`、EDIDADA CI run `53233935982` success）
+- 本 fork 已修复并验证：#63425 → [`issue-63425.md`](./issue-63425.md)；#60086 → [`issue-60086.md`](./issue-60086.md)（设计 `b59f8af12b`、修复 `08cdb570d4`、EDIDADA CI run `53187201688` success）；#49230 → [`issue-49230.md`](./issue-49230.md)（设计 `41ef4e3b2d`、修复+测试 `e8a36da375`、EDIDADA CI run `53200568784` success）；#56521 → [`issue-56521.md`](./issue-56521.md)（设计 `b062490142`、修复+测试 `0cf1244464`、测试桩修正 `ecbbf5bc65`、EDIDADA CI run `53212511919` success）；#59934 → [`issue-59934.md`](./issue-59934.md)（设计 `e4f3314e36`、修复+测试 `39af438c34`、测试桩兼容 `2b43174cb7`、EDIDADA CI run `53221076362` success）；#54272 → [`issue-54272.md`](./issue-54272.md)（设计 `ec62482726`、修复+测试 `0d023903b4`、字段顺序兼容 `6efa07d5bc`、测试断言修正 `f2fadefd93`、EDIDADA CI run `53233935982` success）；#58770 → [`issue-58770.md`](./issue-58770.md)（设计 `ce0e58237d`、修复+测试 `7ac88d6811`、EDIDADA CI run `53239291503` success）
 - 上游已合并 PR 的 issue（10 个）：[#63766](./issue-63766.md)、[#60314](./issue-60314.md)、[#63391](./issue-63391.md)、[#63374](./issue-63374.md)、[#59843](./issue-59843.md)、[#59129](./issue-59129.md)、[#60366](./issue-60366.md)、[#62712](./issue-62712.md)、[#62938](./issue-62938.md)、[#62316](./issue-62316.md)
 - 上游 open 且已有 PR 的 issue：756 个（含 #63425，其中 755 个已生成阅读笔记）；全部索引见 [`issue-solved-and-pr-index.md`](./issue-solved-and-pr-index.md)
 
@@ -629,5 +627,5 @@
 
 - 只收录上游 `sgl-project/sglang` 仍为 OPEN 的 issue；CLOSED 且已合并不进入待解决池。
 - 通过 GitHub GraphQL `closedByPullRequestsReferences` 检查关联 PR；只要存在任何关联 PR（无论 open/closed/merged）就不进入待解决池（已有 PR 的 issue 见阅读笔记，是否真正解决看 PR 是否 merged）。
-- 扫描时全量 open issue 1290 个，其中 756 个有关联 PR，534 个无关联 PR，全部 534 个列入第 2 节，未人为截断；2027-01-02 已修复归档 #60086、#49230、#56521、#59934、#54272 后当前待解决候选为 529 个。
+- 扫描时全量 open issue 1290 个，其中 756 个有关联 PR，534 个无关联 PR，全部 534 个列入第 2 节，未人为截断；2027-01-02 已修复归档 #60086、#49230、#56521、#59934、#54272、#58770 后当前待解决候选为 528 个。
 
