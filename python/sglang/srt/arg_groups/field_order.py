@@ -526,6 +526,7 @@ POSITIONAL_FIELD_ORDER = (
     "watermark_key",
     "watermark_key_b",
     "watermark_context_window",
+    "watermark_max_contexts",
     "watermark_mixing_probability",
     "watermark_max_probability",
     "watermark_default_enabled",

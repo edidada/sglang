@@ -299,6 +299,7 @@ class TestModelOverridableWhitelist(CustomTestCase):
                     "_allow_legacy_dspine",
                     "aux_hidden_state_capture",
                     "watermark_context_window",
+                    "watermark_max_contexts",
                     "watermark_default_enabled",
                     "watermark_enforce_all",
                     "watermark_key",
