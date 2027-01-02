@@ -615,6 +615,34 @@ In the Nsight Systems GUI, you'll see:
 - **Communication overhead**: In multi-GPU setups, see per-layer communication costs
 - **Development debugging**: Validate that model architecture changes have the expected performance impact
 
+## Debug tensor dumps with `dumper`
+
+`python/sglang/srt/debug_utils/dumper.py` provides manual `dumper.dump(...)` calls and a non-intrusive hook mode for capturing intermediate module inputs/outputs. Enable it with `DUMPER_ENABLE=1` (or configure it through `/dumper/configure`), then register a model with `dumper.register_non_intrusive_dumper(model)`.
+
+### Grouping dumps per step
+
+The step grouping boundary is **always** `dumper.step()`, not the root module hook. While the dumper is enabled, `dumper.step()` increments the step counter; every subsequent dump records that value in `meta["step"]` and in its filename. Calling `dumper.step()` when the dumper is disabled is a no-op.
+
+The root module's `forward` is wrapped only so its root input/output tensors can be captured even when callers use `model.forward(...)` directly. Child modules use regular PyTorch forward hooks. Therefore a draft model that has **no root `forward()`** (its worker orchestrates stages, heads, and shared layers separately) still dumps all hooked child modules, but the root hook never fires. That does not flatten the step grouping: call `dumper.step()` once at the end of each worker-driven draft step, and all dumps from that step stay together.
+
+For example, when a worker owns the per-step orchestration:
+
+```python
+from sglang.srt.debug_utils.dumper import dumper
+
+
+@dumper.ctx(phase="draft")
+def run_draft_step(worker, batch):
+    # Worker drives stages/heads directly; no model.forward() is involved.
+    # Call modules through __call__ so PyTorch forward hooks observe them;
+    # for non-forward entry points, emit values with dumper.dump(...).
+    worker.stages[0](batch)
+    dumper.dump("markov_bias", worker.markov_head.step_bias(batch), save=False)
+    dumper.step()
+```
+
+Decorating the worker method with `@dumper.ctx(...)` (or calling `dumper.set_ctx(...)`) adds tags such as `phase` or `draft_step` to dumps emitted during the call, while `dumper.step()` delimits one step. Note that only the root module's `forward` is replaced; child modules use regular PyTorch forward hooks, so invoke them as `module(...)` (or use manual `dumper.dump`) when a worker orchestrates them directly. Do not rely on a root hook for grouping, and do not add a dummy `forward()` solely for the dumper.
+
 ## Other tips
 
 1. You can benchmark a model using dummy weights by only providing the config.json file. This allows for quick testing of model variants without training. To do so, add `--load-format dummy` to the above commands and then you only need a correct `config.json` under the checkpoint folder.

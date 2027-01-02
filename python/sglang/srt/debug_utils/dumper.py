@@ -269,7 +269,15 @@ class _Dumper:
         return self._config.enable or self._config.server_port_parsed is not None
 
     def step(self):
-        """This should be called on all ranks at the end of each iteration."""
+        """Advance the per-step dump grouping boundary.
+
+        This should be called on all ranks at the end of each iteration. It is
+        the single step boundary for every execution path, including models or
+        worker-orchestrated draft graphs that have no root ``forward()`` method:
+        non-intrusive child-module hooks still dump under the current step, and
+        each dump records this counter in ``meta["step"]`` (and in its filename).
+        Calling it when the dumper is disabled is a no-op.
+        """
 
         self._http_manager  # noqa: B018
 
@@ -375,6 +383,11 @@ class _Dumper:
 
             @dumper.ctx(phase="decode")
             def decode_step(self, x): ...
+
+        Context values are attached to dumps emitted inside the wrapped call. For
+        worker-orchestrated draft steps without a root ``forward()``, decorate the
+        worker's step method with e.g. ``@dumper.ctx(phase="draft")`` and call
+        ``dumper.step()`` once at the end of each step.
         """
         if _extractor is not None and static_ctx:
             raise ValueError("cannot mix lambda extractor with static kwargs")
@@ -418,6 +431,20 @@ class _Dumper:
         self,
         model: "torch.nn.Module",
     ) -> Optional["_NonIntrusiveDumper"]:
+        """Hook a model's modules to capture their inputs/outputs automatically.
+
+        The root module (``module_name == ""``) is wrapped with
+        ``mode="replace_fn"`` so the root input/output can be dumped even when
+        callers invoke ``model.forward(...)`` directly. Child modules still use
+        regular PyTorch forward hooks.
+
+        A model that does not implement a root ``forward()`` (for example a draft
+        model whose worker orchestrates stages individually) simply never fires
+        the root hook; its child-module hooks keep working. In that case do not
+        invent a root hook: call ``dumper.step()`` at the end of each worker
+        step to delimit grouping, and optionally use ``dumper.ctx(...)`` on the
+        worker method to attach step context.
+        """
         self._http_manager  # noqa: B018
         mode = self._config.non_intrusive_mode
         if mode == "off":
