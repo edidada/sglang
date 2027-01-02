@@ -148,16 +148,18 @@ class TestGumbelContextBudget(CustomTestCase):
         detector = WatermarkDetector("1", context_window=1, max_contexts=budget)
         result = detector.detect_tokens(range(budget + 1))
         self.assertTrue(result.prefix_limit_reached)
-        self.assertEqual(result.tokens_examined, budget)
+        self.assertEqual(result.tokens_examined, budget + 1)
+        self.assertEqual(result.key_a_all_positions.num_contexts, budget)
         default_result = WatermarkDetector("1", context_window=1).detect_tokens(
             range(budget + 1)
         )
         self.assertTrue(default_result.prefix_limit_reached)
-        self.assertEqual(default_result.tokens_examined, 4096)
+        self.assertEqual(default_result.tokens_examined, 4097)
+        self.assertEqual(default_result.key_a_all_positions.num_contexts, 4096)
         self.assertEqual(
             detect(range(budget + 1), key="1", context_window=1, max_contexts=budget)
             .tokens_examined,
-            budget,
+            budget + 1,
         )
         with self.assertRaises(ValueError):
             WatermarkDetector("1", max_contexts=0)
