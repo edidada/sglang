@@ -53,7 +53,8 @@ SGLang supports various environment variables that can be used to configure its 
 | `SGLANG_FUSED_MLA_ENABLE_ROPE_FUSION` | Apply RoPE inside the ROCm fused MLA decode kernel (`SGLANG_ROCM_FUSED_DECODE_MLA`) instead of before it | `true` |
 | `SGLANG_DISABLE_OVERLAP_AFTER_PREFILL` | Process a prefill step's result before scheduling the next step, for TTFT | `false` |
 | `SGLANG_SCHEDULER_MAX_RECV_PER_POLL` | Set the maximum number of requests per poll, with a negative value indicating no limit | `-1` |
-| `SGLANG_MAX_NEW_TOKENS_LIMIT` | Hard server-side limit for each generation request's `max_new_tokens`; requests asking for more are clipped. Disabled when unset or non-positive. | Not set |
+| `SGLANG_MAX_NEW_TOKENS_LIMIT` | Server-side upper bound for each generation request's `max_new_tokens`. Requests asking for more are rejected with HTTP 400 at validation; the scheduler also clips internal requests as a backstop. Disabled when non-positive. | `4096` |
+| `SGLANG_MAX_BATCH_REQS_PER_HTTP_REQ` | Maximum number of scheduler requests one `/generate` HTTP call may expand into through `n`; a negative value disables the cap. | `128` |
 | `SGLANG_SCHEDULER_RECV_SKIPPER_WEIGHT_DEFAULT` | Default weight value for scheduler recv skipper counter (used when forward mode doesn't match specific modes). Only active when `--scheduler-recv-interval > 1`. The counter accumulates weights and triggers request polling when reaching the interval threshold. | `1000` |
 | `SGLANG_SCHEDULER_RECV_SKIPPER_WEIGHT_DECODE` | Weight increment for decode forward mode in scheduler recv skipper. Works with `--scheduler-recv-interval` to control polling frequency during decode phase. | `1` |
 | `SGLANG_SCHEDULER_RECV_SKIPPER_WEIGHT_TARGET_VERIFY` | Weight increment for target verify forward mode in scheduler recv skipper. Works with `--scheduler-recv-interval` to control polling frequency during verification phase. | `1` |

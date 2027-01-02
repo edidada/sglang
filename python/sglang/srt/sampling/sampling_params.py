@@ -392,6 +392,16 @@ class SamplingParams(msgspec.Struct, kw_only=True, array_like=True):
                 raise ValueError(
                     f"max_new_tokens must be at least 0, got {self.max_new_tokens}."
                 )
+            max_new_tokens_limit = envs.SGLANG_MAX_NEW_TOKENS_LIMIT.get()
+            if (
+                max_new_tokens_limit is not None
+                and max_new_tokens_limit > 0
+                and self.max_new_tokens > max_new_tokens_limit
+            ):
+                raise ValueError(
+                    f"max_new_tokens must be at most {max_new_tokens_limit} "
+                    f"(SGLANG_MAX_NEW_TOKENS_LIMIT), got {self.max_new_tokens}."
+                )
             if not self.min_new_tokens <= self.max_new_tokens:
                 raise ValueError(
                     f"min_new_tokens must be in [0, max_new_tokens({self.max_new_tokens})], got "

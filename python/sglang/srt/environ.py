@@ -767,7 +767,10 @@ class Envs:
     # Scales the projected decode peak that admits an ignore_eos request; values
     # below 1 count as 1, which admits by the projection as is.
     SGLANG_DECODE_PROJECTION_HEADROOM = EnvFloat(1.0)
-    SGLANG_MAX_NEW_TOKENS_LIMIT = EnvInt(None)
+    # Default generation-budget bound checked at request validation time; also
+    # clips internal requests in the scheduler as a backstop. Non-positive
+    # values disable the bound.
+    SGLANG_MAX_NEW_TOKENS_LIMIT = EnvInt(4096)
     SGLANG_DYNAMIC_CHUNKING_SMOOTH_FACTOR = EnvFloat(0.75)
     # Window for the token-weighted recent cache-hit rate used to estimate
     # waiting-queue prefill load.
@@ -2867,8 +2870,9 @@ class Envs:
     # Build a missing Rust extension from source (auto), require a bundled or
     # cached extension (never), or rebuild the local cache entry (force).
     SGLANG_RUST_BUILD_MODE = EnvStr("auto")
-    # Most batched requests one /generate HTTP call may expand into.
-    SGLANG_MAX_BATCH_REQS_PER_HTTP_REQ = EnvInt(4096)
+    # Most batched requests one /generate HTTP call may expand into. A negative
+    # value disables the cap; 128 matches the OpenAI-compatible n limit.
+    SGLANG_MAX_BATCH_REQS_PER_HTTP_REQ = EnvInt(128)
     # A request-log line that finds the log writer's buffer full: "wait" holds
     # the request until the sink takes it, as in the Python server; "drop"
     # drops the line (counted in sglang:request_log_dropped_lines_total).

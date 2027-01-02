@@ -36,7 +36,7 @@ pub use sglang_processor::PreparedChat as RenderedChat;
 /// value is process-static — Python sets it before launching this server — and a
 /// per-request `env::var` would take a lock on the hot path for a constant.
 static MAX_BATCH_REQS_PER_HTTP_REQ: LazyLock<i64> =
-    LazyLock::new(|| env_i64("SGLANG_MAX_BATCH_REQS_PER_HTTP_REQ", 4096));
+    LazyLock::new(|| env_i64("SGLANG_MAX_BATCH_REQS_PER_HTTP_REQ", 128));
 
 /// [`MAX_BATCH_REQS_PER_HTTP_REQ`]; a negative value disables it.
 pub(crate) fn max_batch_reqs_per_http_req() -> i64 {
@@ -1691,15 +1691,16 @@ mod tests {
 
     #[test]
     fn orchestrator_scalar_broadcasts_are_bounded() {
-        let prompts = vec!["x"; 4096];
+        let cap = usize::try_from(*MAX_BATCH_REQS_PER_HTTP_REQ).unwrap();
+        let prompts = vec!["x"; cap];
         let routing_key = "k".repeat(MAX_BROADCAST_CLONE_BYTES / prompts.len() + 1);
         let body = serde_json::json!({"text": prompts, "routing_key": routing_key});
         let error = requests(&body.to_string()).unwrap_err();
         assert!(error.to_string().contains("routing_key"), "{error}");
 
-        let payload = "v".repeat(MAX_BROADCAST_CLONE_BYTES / 8 / 4096 + 1);
+        let payload = "v".repeat(MAX_BROADCAST_CLONE_BYTES / 8 / cap + 1);
         let body = serde_json::json!({
-            "text": vec!["x"; 4096],
+            "text": vec!["x"; cap],
             "kv_hints": {
                 "protocol_version": "1",
                 "message_id": "m",
@@ -2101,13 +2102,11 @@ mod tests {
         assert_eq!(reqs.len(), cap);
 
         // A small batch with a huge broadcast `custom_params` is the quadratic case:
-        // few items, but each clone carries the whole blob. The item count is a
-        // literal because this half asserts the BYTE budget, not the item cap —
-        // it therefore assumes the default `SGLANG_MAX_BATCH_REQS_PER_HTTP_REQ`, since
-        // a cap below 200 would trip the item check first and report that instead.
+        // few items, but each clone carries the whole blob. 96 items stay under the
+        // default item cap (128), so this half asserts the BYTE budget.
         let blob = "x".repeat(1 << 20); // 1 MiB
         let body = serde_json::json!({
-            "text": vec!["hi"; 200],
+            "text": vec!["hi"; 96],
             "sampling_params": { "custom_params": { "k": blob } },
         })
         .to_string();
