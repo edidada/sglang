@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import copy
 import json
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 import regex as re
@@ -62,6 +63,31 @@ def _json_valued(field: ResponseTemplateField) -> bool:
     return field.content == "json" or value_parser.get("name") == "json"
 
 
+_MAX_COERCED_INTEGER_DIGITS = 4300
+
+
+def _parse_exact_integer(raw: str) -> int | None:
+    """Parse a whole-number decimal string without binary-float rounding."""
+    try:
+        number = Decimal(raw.strip())
+    except InvalidOperation:
+        return None
+    if not number.is_finite():
+        return None
+    _, digits, exponent = number.as_tuple()
+    if not any(digits):
+        return 0
+    if exponent < 0:
+        fractional_digits = -exponent
+        if any(digits[-fractional_digits:]):
+            return None
+    # Bound the converted size so a short exponent literal cannot construct
+    # an arbitrarily huge Python int.
+    if len(digits) + exponent > _MAX_COERCED_INTEGER_DIGITS:
+        return None
+    return int(number)
+
+
 def _coerce(raw: str, types: tuple[str, ...]) -> Any:
     if "string" in types and set(types) != {"string"}:
         # Any text is a valid string, so only text that is exactly the JSON of another declared type is cast.
@@ -78,11 +104,11 @@ def _coerce(raw: str, types: tuple[str, ...]) -> Any:
                 try:
                     return int(raw)
                 except ValueError:
-                    # JSON Schema integers include whole numbers written as floats, e.g. "3.0"
-                    number = float(raw)
-                    if not number.is_integer():
+                    # JSON Schema integers include whole numbers written as decimals, e.g. "3.0"
+                    exact = _parse_exact_integer(raw)
+                    if exact is None:
                         continue
-                    return int(number)
+                    return exact
             if type_name == "number":
                 try:
                     return int(raw)  # exact, where float() rounds integers beyond 2**53
