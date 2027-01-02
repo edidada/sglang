@@ -15,7 +15,7 @@ We suggest using XGrammar for its better performance and utility. For EBNF, XGra
 
 With XGrammar, the `ebnf` parameter also accepts Lark grammars. SGLang parses the grammar as EBNF first and falls back to Lark if that fails. XGrammar supports [a dialect of Lark](https://github.com/mlc-ai/xgrammar/blob/v0.2.9/docs/defining_structures/lark_grammar.md) rather than the full language, and the grammar must define a `start` rule. Lark support requires xgrammar 0.2.6 or later; with older versions, `ebnf` accepts EBNF only.
 
-To use Outlines, simply add `--grammar-backend outlines` when launching the server.
+To use Outlines, simply add `--grammar-backend outlines` when launching the server. Outlines is not compatible with speculative decoding: do not combine `--grammar-backend outlines` with `--speculative-algorithm`, because the server rejects that combination at startup (Outlines lacks the rollback and packed-mask support required by speculative tree verification). Use XGrammar or llguidance when speculative decoding is enabled.
 To use llguidance, add `--grammar-backend llguidance`  when launching the server.
 If no backend is specified, XGrammar will be used as the default.
 

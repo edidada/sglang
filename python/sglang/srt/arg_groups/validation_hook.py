@@ -534,6 +534,15 @@ def check_server_args(server_args: Any):
     if cfg.speculative_algorithm is not None:
         from sglang.srt.speculative.spec_info import SpeculativeAlgorithm
 
+        if cfg.grammar_backend == "outlines":
+            raise ValueError(
+                "--grammar-backend outlines is not supported with speculative decoding: "
+                "OutlinesGrammar does not implement rollback and uses a dense boolean "
+                "mask that speculative tree verification cannot read. Use "
+                "--grammar-backend xgrammar (or llguidance), or disable speculative "
+                "decoding."
+            )
+
         # Running requests degrade to a plain 1-token decode inside a
         # mixed step; only workers with a verified resume path allow it.
         assert (
