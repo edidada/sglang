@@ -1809,6 +1809,8 @@ class Req(ReqDllmMixin):
         self.hidden_states_tensor = None  # PD transfers MTP hidden states as a tensor.
         self.output_topk_p = None
         self.output_topk_index = None
+        # Per-request proposal snapshot kept while a PD EAGLE request is retracted.
+        self.retraction_draft_probs = None
         self.output_dsa_topk_indices = None
         self.customized_info: Optional[Dict[str, List[Any]]] = None
 

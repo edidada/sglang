@@ -6702,6 +6702,11 @@ class Scheduler(
             # A finished request may release its KV when its final copy completes.
             offload.check_offload_progress()
 
+            offload = self.decode_offload_manager
+            if offload is not None:
+                # A finished request may release its KV when its final copy completes.
+                offload.check_offload_progress()
+
         # retract_decode always takes a first victim from a multi-row batch.
         kv_full = pressure.kv_full
         if result_processed or offload is not None:
@@ -6733,8 +6738,30 @@ class Scheduler(
                 if mamba_allocator is not None
                 else None
             )
+            before_retract = None
+            from sglang.srt.speculative.eagle_disaggregation import (
+                should_snapshot_retracted_eagle_input,
+                snapshot_retracted_eagle_input,
+            )
+
+            if should_snapshot_retracted_eagle_input(
+                batch, get_disagg().disaggregation_mode
+            ):
+                overlap = get_schedule().launches_before_result
+
+                def before_retract(req, idx):
+                    snapshot_retracted_eagle_input(
+                        req,
+                        idx,
+                        batch,
+                        self.future_map,
+                        overlap=overlap,
+                    )
+
             retracted_reqs, reqs_to_abort = retract_decode(
-                batch=batch, request_retirer=self.request_retirer
+                batch=batch,
+                request_retirer=self.request_retirer,
+                before_retract=before_retract,
             )
             new_available_tokens = self.token_to_kv_pool_allocator.available_size()
             new_token_gained = new_available_tokens - old_available_tokens

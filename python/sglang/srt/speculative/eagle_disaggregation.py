@@ -47,6 +47,91 @@ def pd_first_draft_proposal(topk_index: torch.Tensor, vocab_size: int) -> torch.
     return probs
 
 
+_QWEN_EAGLE_PD_ARCHITECTURES = (
+    ["Qwen3_5ForConditionalGeneration"],
+    ["Qwen3_5MoeForConditionalGeneration"],
+    ["Qwen4ExpForConditionalGeneration"],
+)
+
+
+def should_snapshot_retracted_eagle_input(
+    batch: ScheduleBatch, disaggregation_mode: str
+) -> bool:
+    """Whether a retraction must preserve this batch's EAGLE draft relay."""
+    spec_algorithm = getattr(batch, "spec_algorithm", None)
+    if spec_algorithm is None:
+        return False
+    model_config = getattr(batch, "model_config", None)
+    hf_config = getattr(model_config, "hf_config", None)
+    architectures = getattr(hf_config, "architectures", None)
+    return (
+        disaggregation_mode == "decode"
+        and spec_algorithm.is_eagle()
+        and not spec_algorithm.is_frozen_kv_mtp()
+        and architectures in _QWEN_EAGLE_PD_ARCHITECTURES
+    )
+
+
+def snapshot_retracted_eagle_input(
+    req,
+    batch_index: int,
+    batch: ScheduleBatch,
+    future_map: FutureMap | None,
+    *,
+    overlap: bool,
+) -> None:
+    """Keep the latest draft relay on the request before its row is released.
+
+    Overlap scheduling publishes the per-step draft input into ``future_map``
+    buffers indexed by the request's pool row. Without overlap the current
+    batch's ``spec_info`` holds the same relay by batch row.
+    """
+    if overlap:
+        if future_map is None or future_map.topk_p_buf is None:
+            return
+        row = req.kv.req_pool_idx
+        topk_p = future_map.topk_p_buf[row]
+        topk_index = future_map.topk_index_buf[row]
+        hidden_states = (
+            future_map.hidden_states_buf[row]
+            if future_map.hidden_states_buf is not None
+            else None
+        )
+        draft_probs = (
+            future_map.draft_probs_buf[row]
+            if future_map.draft_probs_buf is not None
+            else None
+        )
+    else:
+        info = getattr(batch, "spec_info", None)
+        if info is None or getattr(info, "topk_p", None) is None:
+            return
+        topk_p = info.topk_p[batch_index]
+        topk_index = info.topk_index[batch_index]
+        hidden_states = (
+            info.hidden_states[batch_index]
+            if getattr(info, "hidden_states", None) is not None
+            else None
+        )
+        draft_probs = (
+            info.draft_probs[batch_index]
+            if getattr(info, "draft_probs", None) is not None
+            else None
+        )
+
+    # Rows can be reused as soon as retraction releases the request's KV, so
+    # keep owned CPU copies instead of views into the relay buffers.
+    req.output_topk_p = topk_p.detach().cpu().clone()
+    req.output_topk_index = topk_index.detach().cpu().clone()
+    # Multi-layer EAGLE does not relay hidden states. Keep the existing
+    # prefill placeholder when this algorithm does not carry that component.
+    if hidden_states is not None:
+        req.hidden_states_tensor = hidden_states.detach().cpu().clone()
+    req.retraction_draft_probs = (
+        draft_probs.detach().cpu().clone() if draft_probs is not None else None
+    )
+
+
 def build_eagle_disagg_draft_input(
     batch: ScheduleBatch,
     last_tokens_tensor: torch.Tensor,
@@ -134,6 +219,11 @@ def build_eagle_disagg_draft_input(
         draft_probs = pd_first_draft_proposal(topk_index, batch.model_config.vocab_size)
         if not spec.enable_multi_layer_eagle:
             draft_probs = draft_probs[:, 0]
+        for i, req in enumerate(batch.reqs):
+            saved = getattr(req, "retraction_draft_probs", None)
+            if saved is not None:
+                draft_probs[i].copy_(saved.to(device=draft_probs.device))
+                req.retraction_draft_probs = None
 
     spec_info = EagleDraftInput(
         topk_p=topk_p,

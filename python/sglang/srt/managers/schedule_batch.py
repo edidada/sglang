@@ -41,7 +41,7 @@ import sys
 from array import array
 from functools import lru_cache
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Any, List, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Any, Callable, List, Optional, Tuple, Union
 
 import msgspec
 import torch
@@ -300,7 +300,10 @@ def decode_retraction_order(reqs: List[Req]) -> List[int]:
 
 @capacity_decision
 def retract_decode(
-    *, batch: ScheduleBatch, request_retirer: RequestRetirer
+    *,
+    batch: ScheduleBatch,
+    request_retirer: RequestRetirer,
+    before_retract: Optional[Callable[[Req, int], None]] = None,
 ) -> Tuple[List[Req], List[Req]]:
     """Retract the decoding requests when there is not enough memory."""
     sorted_indices = decode_retraction_order(batch.reqs)
@@ -317,6 +320,9 @@ def retract_decode(
         first_iter = False
         idx = sorted_indices.pop()
         req = batch.reqs[idx]
+        # Snapshot per-request speculative relay before its row is released.
+        if before_retract is not None:
+            before_retract(req, idx)
         if retract_victim(
             req,
             request_retirer=request_retirer,
