@@ -707,9 +707,10 @@ class Qwen2ForCausalLM(nn.Module):
         )
         if tracking:
             checkpoint_names = self._loaded_checkpoint_names
+            source_weights = weights
 
             def _record_checkpoint_names():
-                for name, tensor in weights:
+                for name, tensor in source_weights:
                     checkpoint_names.add(name)
                     yield name, tensor
 
